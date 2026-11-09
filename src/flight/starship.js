@@ -472,6 +472,37 @@ function makeOgiveProfile(radius, length, steps = 22) {
   return pts;
 }
 
+// Lattice grid fin: outer frame plus a cell grid. Span runs along +X (root at
+// x = 0), chord along Y, cell depth along Z. Rotates about the X shaft.
+function makeGridFinGeometry(span = 3.4, chord = 4.2, depth = 0.7, cellsX = 5, cellsY = 6) {
+  const bar = 0.09;
+  const parts = [];
+  const add = (w, h, d, x, y) => {
+    const g = new THREE.BoxGeometry(w, h, d);
+    g.translate(x, y, 0);
+    parts.push(g);
+  };
+  // frame
+  add(span, bar * 1.6, depth, span / 2, chord / 2 - bar * 0.8);
+  add(span, bar * 1.6, depth, span / 2, -chord / 2 + bar * 0.8);
+  add(bar * 1.6, chord, depth, bar * 0.8, 0);
+  add(bar * 1.6, chord, depth, span - bar * 0.8, 0);
+  // lattice walls
+  for (let i = 1; i < cellsX; i++) add(bar, chord, depth, (i / cellsX) * span, 0);
+  for (let j = 1; j < cellsY; j++) add(span, bar, depth, span / 2, (j / cellsY - 0.5) * chord);
+  // shaft + actuator housing at the root
+  const shaft = new THREE.CylinderGeometry(0.16, 0.16, 0.9, 10);
+  shaft.rotateZ(Math.PI / 2);
+  shaft.translate(-0.25, 0, 0);
+  parts.push(shaft);
+  const housing = new THREE.BoxGeometry(0.5, 0.7, 0.9);
+  housing.translate(0.05, 0, 0);
+  parts.push(housing);
+  const merged = mergeGeometries(parts, false);
+  parts.forEach((g) => g.dispose());
+  return merged;
+}
+
 // Slightly chamfered flap so its edge catches a real specular highlight
 function makeBeveledFlapGeometry(width, height, depth) {
   const shape = new THREE.Shape();
@@ -1695,16 +1726,17 @@ export class StarshipMissionVehicle {
     noseShield.position.y = barrelH;
     ship.add(noseShield);
 
-    // Flaps (chamfered edges catch the sun like real TUFROC panels)
-    const ffGeo = makeBeveledFlapGeometry(0.3, 3.8, 3.2);
-    const afGeo = makeBeveledFlapGeometry(0.4, 11.0, 5.2);
+    // Flaps: planar panels in the X-Y plane (span outward, chord along the hull),
+    // rooted flush into the barrel so they read as attached hardware.
+    const ffGeo = makeBeveledFlapGeometry(3.2, 3.8, 0.32);
+    const afGeo = makeBeveledFlapGeometry(4.6, 10.0, 0.42);
     for (const sx of [-1, 1]) {
       const ff = new THREE.Mesh(ffGeo, this.matHeatshield);
-      ff.position.set(sx * (r + 1.2), barrelH + noseH * 0.45, 0);
+      ff.position.set(sx * (r - 0.1 + 1.6), barrelH + noseH * 0.45, 0);
       ship.add(ff);
 
       const af = new THREE.Mesh(afGeo, this.matHeatshield);
-      af.position.set(sx * (r + 2.0), 6.5, 0);
+      af.position.set(sx * (r - 0.1 + 2.3), 6.5, 0);
       ship.add(af);
     }
 
@@ -1975,12 +2007,15 @@ export class StarshipMissionVehicle {
     // 4 Hexagonal Grid Fins at the top
     this.gridFins = [];
     const finHeight = boosterHeight - 2.0;
-    const finBoxGeo = new THREE.BoxGeometry(0.3, 3.2, 4.5);
+    const finBoxGeo = makeGridFinGeometry();
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
       const finGroup = new THREE.Group();
-      finGroup.position.set(Math.cos(a) * (radius + 0.3), finHeight, Math.sin(a) * (radius + 0.3));
+      // Root sits on the hull; local +X points radially outward.
+      finGroup.position.set(Math.cos(a) * (radius - 0.05), finHeight, Math.sin(a) * (radius - 0.05));
       finGroup.rotation.y = -a;
+      finGroup.userData.angle = a;
+      finGroup.userData.deflection = 0;
 
       const finMesh = new THREE.Mesh(finBoxGeo, this.matGridFin);
       finGroup.add(finMesh);
@@ -2244,7 +2279,7 @@ export class StarshipMissionVehicle {
     this.forwardFlaps = [];
     this.aftFlaps = [];
 
-    const ffGeo = makeBeveledFlapGeometry(0.32, 3.8, 3.2);
+    const ffGeo = makeBeveledFlapGeometry(3.2, 3.8, 0.32);
     const ffFairingGeo = new THREE.CylinderGeometry(0.55, 0.65, 4.2, 16);
     for (const sx of [-1, 1]) {
       // Robust structural root hinge fairing that connects directly into the hull
@@ -2257,17 +2292,17 @@ export class StarshipMissionVehicle {
       S.add(rootBracket);
 
       const hinge = new THREE.Group();
-      hinge.position.set(sx * (r + 0.15), barrelH + noseH * 0.45, 0);
+      hinge.position.set(sx * (r - 0.1), barrelH + noseH * 0.45, 0);
 
       const flapMesh = new THREE.Mesh(ffGeo, this.matHeatshield);
-      flapMesh.position.set(sx * 1.5, 0, 0);
+      flapMesh.position.set(sx * 1.6, 0, 0);
       hinge.add(flapMesh);
 
       S.add(hinge);
       this.forwardFlaps.push({ hinge, side: sx });
     }
 
-    const afGeo = makeBeveledFlapGeometry(0.42, 11.0, 5.2);
+    const afGeo = makeBeveledFlapGeometry(4.6, 10.0, 0.42);
     const afFairingGeo = new THREE.CylinderGeometry(0.72, 0.85, 11.6, 16);
     for (const sx of [-1, 1]) {
       // Heavy aft flap aerodynamic strakes & hinges welded flush to barrel
@@ -2280,10 +2315,10 @@ export class StarshipMissionVehicle {
       S.add(rootBracket);
 
       const hinge = new THREE.Group();
-      hinge.position.set(sx * (r + 0.2), 6.5, 0);
+      hinge.position.set(sx * (r - 0.1), 6.5, 0);
 
       const flapMesh = new THREE.Mesh(afGeo, this.matHeatshield);
-      flapMesh.position.set(sx * 2.5, 0, 0);
+      flapMesh.position.set(sx * 2.3, 0, 0);
       hinge.add(flapMesh);
 
       S.add(hinge);
@@ -2791,11 +2826,12 @@ export class StarshipMissionVehicle {
     const fAngle = THREE.MathUtils.clamp(-pitch * 0.8 + roll * 0.4, -0.85, 0.85);
     const aAngle = THREE.MathUtils.clamp(pitch * 0.8 + roll * 0.4, -0.85, 0.85);
 
+    // Flaps swing about the vertical root hinge (sweep fore/aft), as on the real vehicle.
     for (const f of this.forwardFlaps) {
-      f.hinge.rotation.z = f.side * fAngle;
+      f.hinge.rotation.y = f.side * fAngle;
     }
     for (const a of this.aftFlaps) {
-      a.hinge.rotation.z = a.side * aAngle;
+      a.hinge.rotation.y = a.side * aAngle;
     }
 
     // Fire cold-gas RCS jets during steering / attitude maneuvers
@@ -2829,8 +2865,21 @@ export class StarshipMissionVehicle {
   }
 
   setGridFinSteering(yaw, pitch) {
+    // Each fin's plane normal is tangential to the hull, so a fin at angle a
+    // produces side force along (-sin a, cos a). Project the commanded
+    // correction onto that axis, amplify for authority, and slew smoothly like
+    // a real hydraulic/electric actuator. Fins also "work" with small dithering
+    // whenever any correction is commanded.
+    const now = (typeof performance !== 'undefined' ? performance.now() : 0) / 1000;
+    const active = Math.abs(yaw) + Math.abs(pitch) > 0.001;
     for (let i = 0; i < this.gridFins.length; i++) {
-      this.gridFins[i].rotation.z = Math.sin(i * Math.PI * 0.5) * yaw + pitch * 0.5;
+      const fin = this.gridFins[i];
+      const a = fin.userData.angle ?? (i / 4) * Math.PI * 2 + Math.PI / 4;
+      let target = (-Math.sin(a) * yaw + Math.cos(a) * pitch) * 2.4;
+      if (active) target += Math.sin(now * 3.1 + i * 1.7) * 0.06;
+      target = THREE.MathUtils.clamp(target, -0.75, 0.75);
+      fin.userData.deflection = active ? fin.userData.deflection + (target - fin.userData.deflection) * 0.18 : 0;
+      fin.rotation.x = fin.userData.deflection;
     }
   }
 

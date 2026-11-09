@@ -492,7 +492,26 @@ export class MarsCameraController {
     this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, mode === 'COCKPIT' ? this.zoomFov(targetFov) : targetFov, Math.min(1.0, dt * 4.0));
     this.camera.updateProjectionMatrix();
 
-    if (mode === 'CHASE') {
+    if (mode === 'CHASE' && phase === 'INTERPLANETARY' && physics.quaternion) {
+      // Transfer: frame the ship in its own body frame so it sits level and
+      // steady in view (no world-up tilt as the nose swings toward the target).
+      if (!this._spaceQ) this._spaceQ = physics.quaternion.clone();
+      this._spaceQ.slerp(physics.quaternion, 1.0 - Math.exp(-dt * 3.0));
+      const fwd = new THREE.Vector3(0, 1, 0).applyQuaternion(this._spaceQ);
+      // Ship "roof" direction: body +Z is the dorsal side of the stack.
+      const roof = new THREE.Vector3(0, 0, 1).applyQuaternion(this._spaceQ);
+      roof.addScaledVector(fwd, -roof.dot(fwd)).normalize();
+      const side = new THREE.Vector3().crossVectors(fwd, roof).normalize();
+      const a = 0.55 + this.gimbalYaw;
+      const e = 0.2 - this.gimbalPitch;
+      const dir = side.clone().multiplyScalar(Math.cos(a)).addScaledVector(fwd, -Math.sin(a));
+      dir.multiplyScalar(Math.cos(e)).addScaledVector(roof, Math.sin(e));
+      const camDist = 80.0 * this.zoomFactor;
+      const center = new THREE.Vector3().copy(shipPos).addScaledVector(fwd, stackCenterY);
+      this.currentPos.copy(center).addScaledVector(dir, camDist);
+      this.currentLook.copy(center);
+      this.camera.up.copy(roof);
+    } else if (mode === 'CHASE') {
       // Full 360° gimbal orbit around Starship (default angle frames ship + planet, drag or gimbal buttons rotate 360°)
       const baseYaw = (phase === 'ON_PAD' || phase === 'COUNTDOWN')
         ? Math.PI * 0.25
