@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { getSuitMaps, getPanelMaps, getCarbonMaps, getTireMaps, makeOpticalUnit } from '../effects/realism.js';
 import { FLIGHT_PHASES } from './missionPhysics.js';
 
 // ---------------------------------------------------------------------------
@@ -31,34 +32,71 @@ export class FlyingRoadster {
   }
 
   buildModel() {
+    const panelMaps = getPanelMaps();
+    const carbonMaps = getCarbonMaps();
+    const tireMaps = getTireMaps();
+    const suitMaps = getSuitMaps();
     const paint = new THREE.MeshPhysicalMaterial({
-      clearcoat: 1, clearcoatRoughness: 0.18,
+      clearcoat: 1, clearcoatRoughness: 0.08,
       color: 0x99000a,
-      metalness: 0.92,
-      roughness: 0.16,
-      envMapIntensity: 1.5
+      metalness: 0.9,
+      roughness: 0.18,
+      normalMap: panelMaps.normalMap,
+      normalScale: new THREE.Vector2(0.18, 0.18),
+      envMapIntensity: 1.8
     });
     const carbon = new THREE.MeshStandardMaterial({
-      color: 0x14161a,
-      metalness: 0.6,
-      roughness: 0.35
+      color: 0x15191f,
+      map: carbonMaps.map,
+      normalMap: carbonMaps.normalMap,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughnessMap: carbonMaps.roughnessMap,
+      metalness: 0.55,
+      roughness: 0.36,
+      envMapIntensity: 1.4
     });
-    const black = new THREE.MeshStandardMaterial({ color: 0x07090b, metalness: 0.35, roughness: 0.7 });
+    const black = new THREE.MeshStandardMaterial({
+      color: 0x080a0d,
+      normalMap: tireMaps.normalMap,
+      normalScale: new THREE.Vector2(1.1, 1.1),
+      roughnessMap: tireMaps.roughnessMap,
+      metalness: 0.18,
+      roughness: 0.88
+    });
     const glass = new THREE.MeshPhysicalMaterial({
       color: 0x0a1c2a,
-      metalness: 0.1,
+      metalness: 0.12,
       roughness: 0.04,
+      clearcoat: 1,
+      clearcoatRoughness: 0.02,
       transparent: true,
-      opacity: 0.65,
-      transmission: 0.65,
-      ior: 1.52
+      opacity: 0.52,
+      transmission: 0.5,
+      ior: 1.52,
+      envMapIntensity: 2.0
     });
-    const chrome = new THREE.MeshStandardMaterial({ color: 0xe6edf3, metalness: 0.98, roughness: 0.12 });
-    const white = new THREE.MeshStandardMaterial({ color: 0xf5f8fa, roughness: 0.45, metalness: 0.08 });
-    const visor = new THREE.MeshStandardMaterial({
-      color: 0x080b0f,
-      metalness: 0.96,
-      roughness: 0.06
+    const chrome = new THREE.MeshStandardMaterial({ color: 0xe6edf3, metalness: 0.98, roughness: 0.1, envMapIntensity: 1.8 });
+    const white = new THREE.MeshStandardMaterial({
+      color: 0xf5f8fa,
+      map: suitMaps.map,
+      normalMap: suitMaps.normalMap,
+      normalScale: new THREE.Vector2(0.5, 0.5),
+      roughnessMap: suitMaps.roughnessMap,
+      roughness: 0.64,
+      metalness: 0.08,
+      envMapIntensity: 1.1
+    });
+    const visor = new THREE.MeshPhysicalMaterial({
+      color: 0x0a0d12,
+      metalness: 0.72,
+      roughness: 0.02,
+      clearcoat: 1,
+      clearcoatRoughness: 0.02,
+      iridescence: 1,
+      iridescenceIOR: 1.45,
+      envMapIntensity: 2.2,
+      emissive: 0x6f4d16,
+      emissiveIntensity: 0.16
     });
 
     // Sculpted aerodynamic Midnight Cherry supercar body
@@ -205,6 +243,29 @@ export class FlyingRoadster {
     arm2.position.x = -0.23;
     arm2.rotation.z = -0.7;
     this.group.add(arm2);
+
+    // Seated legs, boots, harness and helmet seal complete the figure.
+    for (const sx of [-1, 1]) {
+      const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.3, 4, 8), white);
+      thigh.position.set(-0.38 + sx * 0.11, 0.93, 0.16);
+      thigh.rotation.x = Math.PI / 2.5;
+      this.group.add(thigh);
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.11, 0.28), black);
+      boot.position.set(-0.38 + sx * 0.11, 0.76, 0.38);
+      this.group.add(boot);
+    }
+    const harness = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.5, 0.025), black);
+    harness.position.set(-0.38, 1.2, 0.03);
+    harness.rotation.x = -0.18;
+    this.group.add(harness);
+    const seal = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.012, 5, 16), chrome);
+    seal.position.set(-0.38, 1.45, -0.13);
+    seal.rotation.x = Math.PI / 2;
+    this.group.add(seal);
+    const chestCam = makeOpticalUnit({ radius: 0.045, scale: 0.55 });
+    chestCam.position.set(-0.22, 1.28, 0.02);
+    chestCam.rotation.y = Math.PI / 2;
+    this.group.add(chestCam);
 
     // Underbody hover thrusters and their glow cones.
     this.thrusterMats = [];

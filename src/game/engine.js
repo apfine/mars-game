@@ -6,6 +6,7 @@ import { MarsRoverModel } from '../vehicle/rover.js';
 import { MarsRoverPhysics } from '../vehicle/physics.js';
 import { AstronautAvatar } from '../vehicle/astronaut.js';
 import { MarsAtmosphere } from '../effects/atmosphere.js';
+import { LensOptics } from '../effects/lensOptics.js';
 import { MarsAudioEngine } from '../effects/audio.js';
 import { InputManager } from '../ui/controls.js';
 import { MarsHUD } from '../ui/hud.js';
@@ -202,6 +203,8 @@ export class MarsGameEngine {
 
     // 6. Camera Controller (Universal 360° Gimbal across all cameras)
     this.cameraController = new MarsCameraController(this.camera, this.renderer.domElement);
+    this.lensOptics = new LensOptics(this.scene);
+    this.lensOptics.setQuality(this.quality || this.detectOptimalQuality());
     document.getElementById('camera-zoom-in')?.addEventListener('click', () => this.cameraController.zoomBy(-180));
     document.getElementById('camera-zoom-out')?.addEventListener('click', () => this.cameraController.zoomBy(180));
     document.getElementById('camera-zoom-reset')?.addEventListener('click', () => this.cameraController.resetView());
@@ -1118,6 +1121,7 @@ export class MarsGameEngine {
     this.quality = preset;
     this.perfTick = 0;
     this.atmosphere.setQuality(renderPreset);
+    this.lensOptics?.setQuality(renderPreset);
     if (this.terrain) this.terrain.setQuality(renderPreset);
     if (this.scatter) this.scatter.setQuality(renderPreset);
 
@@ -1513,6 +1517,7 @@ export class MarsGameEngine {
 
       this.starship.updateLOD(this.camera.position);
       this.journey.updateLocalSky(this.camera);
+      this.lensOptics?.update(this.camera, this.atmosphere.sunLight.position);
       this.renderer.render(this.scene, this.camera);
       this.notifyFirstFrame();
       return;
@@ -1676,6 +1681,7 @@ export class MarsGameEngine {
     this.starship.updateLOD(this.camera.position);
 
     this.journey.updateLocalSky(this.camera);
+    this.lensOptics?.update(this.camera, this.atmosphere.sunLight.position);
     this.renderer.render(this.scene, this.camera);
     this.notifyFirstFrame();
   }
@@ -1700,6 +1706,7 @@ export class MarsGameEngine {
     this.hud?.dispose();
     this.flightHud?.dispose();
     this.cameraController?.dispose();
+    this.lensOptics?.dispose();
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('keydown', this.startAudio);
     window.removeEventListener('touchstart', this.startAudio);

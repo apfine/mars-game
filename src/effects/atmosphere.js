@@ -38,7 +38,8 @@ export class MarsAtmosphere {
   setViewScale(heightPx, fovDeg) {
     this.dustPool.setViewScale(heightPx, fovDeg);
     this.fxPool.setViewScale(heightPx, fovDeg);
-    this.devilPool.setViewScale(heightPx, fovDeg);
+    this.fumePool.setViewScale(heightPx, fovDeg);
+    if (this.devilPool) this.devilPool.setViewScale(heightPx, fovDeg);
   }
 
   createSky() {
@@ -614,6 +615,11 @@ export class MarsAtmosphere {
     this.emberAcc = 0;
     this.nitroLevel = 0;
 
+    // 3. Lingering fine dust / exhaust haze. Much larger, slower and fainter
+    // than the wheel roost so it reads as suspended airborne particulate.
+    this.fumePool = new SoftParticlePool(this.scene, 260, { additive: false, softness: 1.45, maxPointSize: 320 });
+    this.fumeAcc = 0;
+
     // Reusable scratch vectors for zero per-frame allocations
     this._tmpNozzle0 = new THREE.Vector3();
     this._tmpNozzle1 = new THREE.Vector3();
@@ -1096,6 +1102,22 @@ export class MarsAtmosphere {
     });
   }
 
+  emitFume(x, y, z, vx, vy, vz, sizeStart, sizeEnd, alpha, life, warm = false) {
+    const dust = warm ? [0.62, 0.52, 0.44] : this.sandTints[(Math.random() * this.sandTints.length) | 0];
+    const v = 0.94 + Math.random() * 0.18;
+    this.fumePool.emit({
+      x, y, z, vx, vy, vz,
+      life,
+      size0: sizeStart,
+      size1: sizeEnd,
+      alpha,
+      drag: 0.94,
+      gravity: warm ? 0.25 : -0.3,
+      c0r: dust[0] * v, c0g: dust[1] * v, c0b: dust[2] * v,
+      c1r: dust[0] * v * 0.82, c1g: dust[1] * v * 0.8, c1b: dust[2] * v * 0.78
+    });
+  }
+
   // Landing / impact burst of sand
   burstDust(pos, strength = 1.0) {
     const n = Math.floor(22 * Math.min(2.0, strength) * this.dustDensity);
@@ -1191,6 +1213,28 @@ export class MarsAtmosphere {
       for (let w = 0; w < 4; w++) this.tireAcc[w] = 0;
     }
 
+    // --- Suspended dust haze (stays airborne after the roost settles) ---
+    if (grounded && speed > 3.0 && this.dustDensity > 0.35) {
+      this.fumeAcc += (0.7 + speed * 0.22 + slip * 2.2) * this.dustDensity * dt;
+      let guard = 0;
+      while (this.fumeAcc >= 1.0 && guard++ < 10) {
+        this.fumeAcc -= 1.0;
+        const c = physics.wheelContacts[(Math.random() * 4) | 0];
+        if (!c || !c.onGround) continue;
+        const gp = c.groundPoint;
+        this.emitFume(
+          gp.x + (Math.random() - 0.5) * 1.6, gp.y + 0.25 + Math.random() * 0.9, gp.z + (Math.random() - 0.5) * 1.6,
+          physics.velocity.x * 0.22 + (Math.random() - 0.5) * 0.8,
+          0.35 + Math.random() * 0.9,
+          physics.velocity.z * 0.22 + (Math.random() - 0.5) * 0.8,
+          1.1 + Math.random() * 0.8,
+          4.0 + Math.random() * 2.6,
+          0.1 + Math.random() * 0.08,
+          2.0 + Math.random() * 1.6
+        );
+      }
+    }
+
     // --- Tire track decals ---
     if (grounded && speed > 0.5) {
       for (let w = 0; w < 4; w++) {
@@ -1238,6 +1282,20 @@ export class MarsAtmosphere {
     if (vis && active) {
       this.nitroAcc += 110 * this.dustDensity * dt;
       this.emberAcc += 40 * this.dustDensity * dt;
+      this.fumeAcc += 8 * this.dustDensity * dt;
+
+      // Hot exhaust haze thickens the plume and lingers after the flame front.
+      while (this.fumeAcc >= 1.0) {
+        this.fumeAcc -= 1.0;
+        const n = Math.random() < 0.5 ? this._tmpNozzle0 : this._tmpNozzle1;
+        this.emitFume(
+          n.x, n.y, n.z,
+          -forward.x * (7 + Math.random() * 5) + (Math.random() - 0.5) * 2,
+          0.35 + Math.random() * 0.8,
+          -forward.z * (7 + Math.random() * 5) + (Math.random() - 0.5) * 2,
+          0.6, 3.4 + Math.random() * 2.2, 0.09, 1.1 + Math.random() * 0.9, true
+        );
+      }
 
       while (this.nitroAcc >= 1.0) {
         this.nitroAcc -= 1.0;
@@ -1325,6 +1383,9 @@ export class MarsAtmosphere {
   update(dt, playerPos, physics) {
     this.time += dt;
     this.skyMat.uniforms.uTime.value = this.time;
+    // Keep suspended haze alive across mode switches; the vehicle emitter below
+    // only runs while driving.
+    this.fumePool.update(dt, this.wind);
 
     // -------------------------------------------------------------------------
     // True Astronomical Diurnal Day & Night Cycle (Earth: 24h / 86400s, Mars: 24.66h / 88775s)
@@ -1351,6 +1412,10 @@ export class MarsAtmosphere {
     }
 
     this.skyMat.uniforms.uSunPos.value.copy(dynSunDir);
+    this.dustPool.setSunDirection(dynSunDir);
+    this.fxPool.setSunDirection(dynSunDir);
+    this.fumePool.setSunDirection(dynSunDir);
+    if (this.devilPool) this.devilPool.setSunDirection(dynSunDir);
 
     // Diurnal illumination modulation
     const baseLightIntensity = isEarth ? 2.35 : 1.8;

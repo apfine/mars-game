@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { getPanelMaps, getTireMaps, makeOpticalUnit } from '../effects/realism.js';
 
 // Ground level in model space (physics keeps the model origin this far above the dune surface)
 const GROUND = -0.95;
@@ -141,14 +142,32 @@ export class MarsRoverModel {
   buildRover() {
     const V = (x, y, z) => new THREE.Vector3(x, y, z);
     const bodyTex = createBodyTexture();
+    const panelMaps = getPanelMaps();
+    const tireMaps = getTireMaps();
 
     // --- PBR materials ---
-    const paint = new THREE.MeshStandardMaterial({ map: bodyTex, roughness: 0.55, metalness: 0.12 });
-    const darkMetal = new THREE.MeshStandardMaterial({ color: 0x2a2c31, roughness: 0.45, metalness: 0.85 });
-    const aluminum = new THREE.MeshStandardMaterial({ color: 0xb9b5ae, roughness: 0.38, metalness: 0.92 });
+    const paint = new THREE.MeshStandardMaterial({
+      map: bodyTex,
+      normalMap: panelMaps.normalMap,
+      normalScale: new THREE.Vector2(0.7, 0.7),
+      roughnessMap: panelMaps.roughnessMap,
+      roughness: 0.58,
+      metalness: 0.16,
+      envMapIntensity: 1.1
+    });
+    const darkMetal = new THREE.MeshStandardMaterial({ color: 0x2a2c31, roughness: 0.42, metalness: 0.88, envMapIntensity: 1.2 });
+    const aluminum = new THREE.MeshStandardMaterial({ color: 0xb9b5ae, roughness: 0.34, metalness: 0.94, envMapIntensity: 1.4 });
     const dustyAlu = new THREE.MeshStandardMaterial({ color: 0xa79b90, roughness: 0.5, metalness: 0.85, side: THREE.DoubleSide });
+    const wheelMat = new THREE.MeshStandardMaterial({
+      color: 0x9d938a,
+      normalMap: tireMaps.normalMap,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: tireMaps.roughnessMap,
+      roughness: 0.62,
+      metalness: 0.82,
+      side: THREE.DoubleSide
+    });
     const gold = new THREE.MeshStandardMaterial({ color: 0xd9a52e, roughness: 0.3, metalness: 1.0 });
-    const lensGlass = new THREE.MeshStandardMaterial({ color: 0x07101a, roughness: 0.05, metalness: 0.95 });
     const springRed = new THREE.MeshStandardMaterial({ color: 0xcf3a1c, roughness: 0.4, metalness: 0.5 });
     const caliperMat = new THREE.MeshStandardMaterial({ color: 0xd4521c, roughness: 0.45, metalness: 0.5 });
     const lampLens = new THREE.MeshBasicMaterial({ color: 0xfff2d8 });
@@ -206,27 +225,25 @@ export class MarsRoverModel {
     this.strut(V(mastX, H(1.42), mastZ), V(mastX, H(2.45), mastZ), 0.035, aluminum);
     this.strut(V(mastX, H(1.42), mastZ), V(mastX, H(1.6), mastZ), 0.07, darkMetal);   // base collar
     this.box(0.36, 0.2, 0.22, 0.05, paint, mastX, H(2.55), mastZ, C, true);
-    const bezelGeo = new THREE.CylinderGeometry(0.07, 0.07, 0.06, 12);
-    const glassGeo = new THREE.CylinderGeometry(0.052, 0.052, 0.04, 12);
+    // Mastcam-Z stereo pair: real barrel/hood/aperture assemblies.
     for (const ex of [-0.1, 0.1]) {
-      const bezel = new THREE.Mesh(bezelGeo, darkMetal);
-      bezel.rotation.x = Math.PI / 2;
-      bezel.position.set(mastX + ex, H(2.55), mastZ + 0.13);
-      C.add(bezel);
-      const glass = new THREE.Mesh(glassGeo, lensGlass);
-      glass.rotation.x = Math.PI / 2;
-      glass.position.set(mastX + ex, H(2.55), mastZ + 0.16);
-      C.add(glass);
+      const cam = makeOpticalUnit({ radius: 0.07, scale: 1.1, cable: true });
+      cam.position.set(mastX + ex, H(2.55), mastZ + 0.1);
+      C.add(cam);
     }
-    // SuperCam style cylinder on top
-    const sc = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.24, 12), aluminum);
-    sc.rotation.x = Math.PI / 2;
-    sc.position.set(mastX, H(2.7), mastZ + 0.02);
-    C.add(sc);
-    const scLens = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.03, 12), lensGlass);
-    scLens.rotation.x = Math.PI / 2;
-    scLens.position.set(mastX, H(2.7), mastZ + 0.15);
-    C.add(scLens);
+    // SuperCam-style long-range instrument with a larger front element.
+    const superCam = makeOpticalUnit({ radius: 0.078, scale: 1.25, cable: true });
+    superCam.position.set(mastX, H(2.7), mastZ + 0.04);
+    C.add(superCam);
+    // Cable harnesses down the mast to the avionics bay.
+    for (const ex of [-0.16, 0.16]) {
+      const cableCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(mastX + ex, H(2.44), mastZ - 0.02),
+        new THREE.Vector3(mastX + ex * 0.7, H(1.9), mastZ - 0.08),
+        new THREE.Vector3(mastX + ex * 0.2, H(1.5), mastZ - 0.1)
+      ]);
+      C.add(new THREE.Mesh(new THREE.TubeGeometry(cableCurve, 10, 0.014, 5, false), darkMetal));
+    }
 
     // ==========================================
     // 3. ANTENNAS
@@ -246,13 +263,11 @@ export class MarsRoverModel {
     // ==========================================
     // 4. FRONT: HAZCAMS, FOLDED INSTRUMENT ARM, LAMPS
     // ==========================================
-    const hazLensGeo = new THREE.CylinderGeometry(0.03, 0.03, 0.02, 10);
     for (const sx of [-1, 1]) {
       this.box(0.16, 0.1, 0.08, 0.025, darkMetal, sx * 0.5, H(1.12), 1.93);
-      const lens = new THREE.Mesh(hazLensGeo, lensGlass);
-      lens.rotation.x = Math.PI / 2;
-      lens.position.set(sx * 0.5, H(1.12), 1.98);
-      C.add(lens);
+      const hazcam = makeOpticalUnit({ radius: 0.036, scale: 1.0, cable: true });
+      hazcam.position.set(sx * 0.5, H(1.12), 1.97);
+      C.add(hazcam);
     }
 
     // Folded instrument arm with turret
@@ -289,6 +304,12 @@ export class MarsRoverModel {
       const lens = new THREE.Mesh(lampCircleGeo, lampLens);
       lens.position.set(sx * 0.66, H(0.96), 2.011);
       C.add(lens);
+      const lampRing = new THREE.Mesh(new THREE.TorusGeometry(0.088, 0.008, 5, 16), aluminum);
+      lampRing.position.set(sx * 0.66, H(0.96), 2.012);
+      C.add(lampRing);
+      const lampCore = new THREE.Mesh(new THREE.CircleGeometry(0.035, 10), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      lampCore.position.set(sx * 0.66, H(0.96), 2.014);
+      C.add(lampCore);
 
       const spot = new THREE.SpotLight(spotMatCfg.color, spotMatCfg.intensity, spotMatCfg.dist, Math.PI * 0.26, 0.45, 1.2);
       spot.position.set(sx * 0.66, H(0.96), 2.05);
@@ -412,6 +433,17 @@ export class MarsRoverModel {
     const discGeo = new THREE.CylinderGeometry(0.27, 0.27, 0.02, 20);
     discGeo.rotateZ(Math.PI / 2);
 
+    // Machined hub-bolt ring shared by all four wheels.
+    const boltParts = [];
+    const boltBase = new THREE.SphereGeometry(0.014, 6, 5);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const g = boltBase.clone();
+      g.translate(0, Math.cos(a) * 0.105, Math.sin(a) * 0.105);
+      boltParts.push(nonIndexed(g));
+    }
+    const boltRingGeo = mergeGeometries(boltParts, false);
+
     // Spring helix (unit height along Y, scaled per use)
     const helixPts = [];
     const turns = 6;
@@ -468,10 +500,10 @@ export class MarsRoverModel {
       const wheelContainer = new THREE.Group();
       pivot.add(wheelContainer);
 
-      const drum = new THREE.Mesh(drumGeo, dustyAlu);
+      const drum = new THREE.Mesh(drumGeo, wheelMat);
       drum.castShadow = true;
       wheelContainer.add(drum);
-      const cleats = new THREE.Mesh(cleatsGeo, dustyAlu);
+      const cleats = new THREE.Mesh(cleatsGeo, wheelMat);
       wheelContainer.add(cleats);
       const spokes = new THREE.Mesh(spokesGeo, aluminum);
       wheelContainer.add(spokes);
@@ -481,6 +513,9 @@ export class MarsRoverModel {
       cap.position.x = sx * W * 0.31;
       if (sx < 0) cap.rotation.y = Math.PI;
       wheelContainer.add(cap);
+      const bolts = new THREE.Mesh(boltRingGeo, aluminum);
+      bolts.position.x = sx * W * 0.315;
+      wheelContainer.add(bolts);
 
       // Brake disc inside the wheel and a coloured caliper
       const disc = new THREE.Mesh(discGeo, darkMetal);

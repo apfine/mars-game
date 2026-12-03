@@ -50,7 +50,8 @@ export class SoftParticlePool {
       uniforms: {
         uScale: { value: 700.0 },
         uSoftness: { value: softness },
-        uMaxSize: { value: maxPointSize }
+        uMaxSize: { value: maxPointSize },
+        uSun: { value: new THREE.Vector3(0.5, 0.65, 0.45).normalize() }
       },
       vertexShader: `
         attribute float aSize;
@@ -74,6 +75,7 @@ export class SoftParticlePool {
       `,
       fragmentShader: `
         uniform float uSoftness;
+        uniform vec3 uSun;
         varying float vAlpha;
         varying vec3 vColor;
         varying float vSeed;
@@ -82,11 +84,26 @@ export class SoftParticlePool {
           float d2 = dot(p, p);
           if (d2 > 1.0 || vAlpha < 0.004) discard;
           float d = sqrt(d2);
-          // Fast billow edge without slow atan() per fragment
-          float lump = 0.84 + 0.16 * sin(p.x * 3.2 + vSeed) * cos(p.y * 3.2 - vSeed * 0.7);
-          float a = 1.0 - smoothstep(lump * (1.0 - 0.45 * uSoftness), lump, d);
-          a *= 1.0 - d * 0.35;
-          gl_FragColor = vec4(vColor, a * vAlpha);
+
+          // Slow billow: rotate the sprite per particle, then layer two cheap
+          // sine fields so the silhouette curls instead of reading as a circle.
+          float ca = cos(vSeed * 0.73);
+          float sa = sin(vSeed * 0.73);
+          vec2 q = mat2(ca, -sa, sa, ca) * p;
+          float lump = 0.8
+            + 0.11 * sin(q.x * 3.1 + vSeed) * cos(q.y * 2.7 - vSeed * 0.7)
+            + 0.055 * sin(q.x * 6.3 - q.y * 4.1 + vSeed * 1.9);
+          float a = 1.0 - smoothstep(lump * (1.0 - 0.5 * uSoftness), lump, d);
+          a *= 1.0 - d * 0.32;
+
+          // Directional scattering: the sun-facing side of each puff is warm
+          // and bright, the shadow side stays dense and cool.
+          vec3 n = normalize(vec3(p.x, p.y, 0.6));
+          vec3 sunView = normalize((viewMatrix * vec4(uSun, 0.0)).xyz);
+          float lit = 0.54 + 0.62 * max(0.0, dot(n, sunView));
+          float back = pow(max(0.0, dot(-n, sunView)), 3.0);
+          vec3 smoke = vColor * lit + vColor * back * 0.35;
+          gl_FragColor = vec4(smoke, a * vAlpha);
         }
       `
     });
@@ -101,6 +118,11 @@ export class SoftParticlePool {
 
   setViewScale(heightPx, fovDeg) {
     this.material.uniforms.uScale.value = heightPx / (2.0 * Math.tan(THREE.MathUtils.degToRad(fovDeg) * 0.5));
+  }
+
+  setSunDirection(dir) {
+    if (!dir) return;
+    this.material.uniforms.uSun.value.copy(dir).normalize();
   }
 
   // Emit a particle into the ring buffer (oldest is recycled if the pool is full)
@@ -156,9 +178,11 @@ export class SoftParticlePool {
       this.vel[i3] = vx;
       this.vel[i3 + 1] = vy;
       this.vel[i3 + 2] = vz;
-      this.pos[i3] += vx * dt;
+      // Gentle turbulence keeps smoke curling after it leaves the wheel/nozzle.
+      const swirl = 0.09 * Math.min(2.0, this.size0[i] * 2.0);
+      this.pos[i3] += vx * dt + Math.sin(newLife * 2.2 + this.aSeed[i]) * swirl * dt;
       this.pos[i3 + 1] += vy * dt;
-      this.pos[i3 + 2] += vz * dt;
+      this.pos[i3 + 2] += vz * dt + Math.cos(newLife * 1.7 + this.aSeed[i] * 1.3) * swirl * dt;
 
       const invT = 1.0 - t;
       const ease = 1.0 - invT * invT;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getSuitMaps, getPanelMaps, getTireMaps, makeOpticalUnit } from '../effects/realism.js';
 
 // Articulated Mars EVA astronaut. The mesh is the player avatar in third-person
 // walking mode and reuses the same root transform as the walker physics body.
@@ -8,27 +9,50 @@ export class AstronautAvatar {
     this.group.name = 'EVA_ASTRONAUT';
     this.group.visible = false;
 
+    const suitMaps = getSuitMaps();
+    const panelMaps = getPanelMaps();
     const suitMat = new THREE.MeshStandardMaterial({
-      color: 0xf5f7fa,
-      roughness: 0.38,
-      metalness: 0.12
+      color: 0xf1f4f7,
+      map: suitMaps.map,
+      normalMap: suitMaps.normalMap,
+      normalScale: new THREE.Vector2(0.65, 0.65),
+      roughnessMap: suitMaps.roughnessMap,
+      roughness: 0.78,
+      metalness: 0.06,
+      envMapIntensity: 0.9
     });
     const fabricMat = new THREE.MeshStandardMaterial({
-      color: 0x22272e,
-      roughness: 0.75,
-      metalness: 0.18
+      color: 0x242a31,
+      normalMap: suitMaps.normalMap,
+      normalScale: new THREE.Vector2(0.35, 0.35),
+      roughness: 0.86,
+      metalness: 0.12
     });
     const darkMat = new THREE.MeshStandardMaterial({
-      color: 0x0f1318,
-      roughness: 0.28,
-      metalness: 0.82
-    });
-    const visorMat = new THREE.MeshStandardMaterial({
       color: 0x11161d,
-      roughness: 0.03,
-      metalness: 0.98,
-      emissive: new THREE.Color(0xd4af37),
-      emissiveIntensity: 0.42
+      roughness: 0.22,
+      metalness: 0.9,
+      envMapIntensity: 1.4
+    });
+    const jointMat = new THREE.MeshStandardMaterial({
+      color: 0xc3cbd2,
+      roughness: 0.36,
+      metalness: 0.68,
+      envMapIntensity: 1.2
+    });
+    // Gold-coated, anti-reflective visor: physically reflective coating plus a
+    // dim HUD reflection so the helmet reads as real optical hardware.
+    const visorMat = new THREE.MeshPhysicalMaterial({
+      color: 0x0b1118,
+      roughness: 0.02,
+      metalness: 0.75,
+      clearcoat: 1,
+      clearcoatRoughness: 0.02,
+      iridescence: 1,
+      iridescenceIOR: 1.5,
+      envMapIntensity: 2.2,
+      emissive: new THREE.Color(0x9c7524),
+      emissiveIntensity: 0.2
     });
     const accentMat = new THREE.MeshStandardMaterial({
       color: 0xff4f1f,
@@ -62,12 +86,60 @@ export class AstronautAvatar {
     statusLight.position.set(0.105, 1.31, 0.38);
     this.group.add(statusLight);
 
+    // Harness webbing, mission patch and redundant status LEDs.
+    for (const sx of [-1, 1]) {
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.5, 0.02), fabricMat);
+      strap.position.set(sx * 0.13, 1.2, 0.29);
+      strap.rotation.z = sx * 0.24;
+      this.group.add(strap);
+    }
+    const patch = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.11, 0.07),
+      new THREE.MeshBasicMaterial({ color: 0xd8a445 })
+    );
+    patch.position.set(-0.19, 1.33, 0.306);
+    patch.rotation.z = 0.18;
+    this.group.add(patch);
+    for (let i = 0; i < 3; i++) {
+      const led = new THREE.Mesh(
+        new THREE.SphereGeometry(0.012, 6, 5),
+        new THREE.MeshBasicMaterial({ color: i === 2 ? 0xffb24a : 0x6cffa8 })
+      );
+      led.position.set(0.02 + i * 0.035, 1.3, 0.382);
+      this.group.add(led);
+    }
+
     const pack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.58, 0.28), packMat);
+    pack.material.normalMap = panelMaps.normalMap;
+    pack.material.roughnessMap = panelMaps.roughnessMap;
+    pack.material.envMapIntensity = 1.0;
     pack.position.set(0, 1.15, -0.29);
     this.group.add(pack);
     const packDetail = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.12, 0.1), darkMat);
     packDetail.position.set(0, 1.38, -0.46);
     this.group.add(packDetail);
+
+    // PLSS: twin gas tanks, heat-exchanger fins, vents and a corrugated hose.
+    const tankGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.46, 12);
+    for (const sx of [-1, 1]) {
+      const tank = new THREE.Mesh(tankGeo, jointMat);
+      tank.position.set(sx * 0.13, 1.13, -0.47);
+      this.group.add(tank);
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 6), darkMat);
+      cap.position.set(sx * 0.13, 1.36, -0.47);
+      this.group.add(cap);
+      for (let i = 0; i < 4; i++) {
+        const vent = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.012, 0.05), darkMat);
+        vent.position.set(0, 0.98 + i * 0.045, -0.44);
+        this.group.add(vent);
+      }
+    }
+    const hoseCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.15, 1.4, -0.44),
+      new THREE.Vector3(0.26, 1.58, -0.31),
+      new THREE.Vector3(0.19, 1.6, -0.13)
+    ]);
+    this.group.add(new THREE.Mesh(new THREE.TubeGeometry(hoseCurve, 12, 0.018, 6, false), fabricMat));
 
     const waist = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.32, 0.18, 10), fabricMat);
     waist.position.y = 0.86;
@@ -91,10 +163,56 @@ export class AstronautAvatar {
     visor.rotation.x = -0.05;
     this.group.add(visor);
 
-    const visorRim = new THREE.Mesh(new THREE.TorusGeometry(0.238, 0.012, 6, 24), accentMat);
+    const visorRim = new THREE.Mesh(new THREE.TorusGeometry(0.238, 0.014, 8, 28), jointMat);
     visorRim.position.set(0, 1.72, 0.03);
     visorRim.rotation.x = Math.PI / 2;
     this.group.add(visorRim);
+
+    const helmetSeal = new THREE.Mesh(new THREE.TorusGeometry(0.255, 0.012, 6, 24), fabricMat);
+    helmetSeal.position.y = 1.55;
+    helmetSeal.rotation.x = Math.PI / 2;
+    this.group.add(helmetSeal);
+    const helmetRail = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.035, 0.36), jointMat);
+    helmetRail.position.set(0, 1.96, -0.02);
+    this.group.add(helmetRail);
+
+    // Faceplate and HUD reflection seen through the gold coating.
+    const faceplate = new THREE.Mesh(
+      new THREE.SphereGeometry(0.215, 16, 12),
+      new THREE.MeshStandardMaterial({ color: 0x050a10, roughness: 0.25, metalness: 0.5, emissive: 0x0a2630, emissiveIntensity: 0.4 })
+    );
+    faceplate.position.set(0, 1.72, 0.05);
+    faceplate.scale.set(1, 0.86, 0.55);
+    this.group.add(faceplate);
+    for (let i = 0; i < 2; i++) {
+      const hud = new THREE.Mesh(
+        new THREE.PlaneGeometry(i === 0 ? 0.1 : 0.06, 0.006),
+        new THREE.MeshBasicMaterial({ color: 0x6ff0c8, transparent: true, opacity: 0.55 })
+      );
+      hud.position.set(i === 0 ? -0.035 : 0.06, 1.75 - i * 0.035, 0.172);
+      this.group.add(hud);
+    }
+
+    // Helmet-mounted cameras: the EVA suit records the surface like a real rig.
+    for (const sx of [-1, 1]) {
+      const cam = makeOpticalUnit({ radius: 0.07, scale: 0.42 });
+      cam.position.set(sx * 0.25, 1.74, 0.01);
+      cam.rotation.y = sx * Math.PI / 2;
+      this.group.add(cam);
+      const workLamp = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.035, 0.04, 0.045, 12),
+        darkMat
+      );
+      workLamp.rotation.x = Math.PI / 2;
+      workLamp.position.set(sx * 0.4, 1.4, 0.13);
+      this.group.add(workLamp);
+      const lampFace = new THREE.Mesh(
+        new THREE.CircleGeometry(0.03, 12),
+        new THREE.MeshBasicMaterial({ color: 0xfff0d2 })
+      );
+      lampFace.position.set(sx * 0.4, 1.4, 0.157);
+      this.group.add(lampFace);
+    }
 
     const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.22, 4), darkMat);
     antenna.position.set(-0.13, 1.93, -0.04);
@@ -104,20 +222,20 @@ export class AstronautAvatar {
     this.group.add(antennaTip);
 
     // Arms (pivot groups at the shoulders so they swing naturally)
-    this.leftArm = this.makeLimb(suitMat, fabricMat, accentMat, 0.095, 0.72, true);
+    this.leftArm = this.makeLimb(suitMat, fabricMat, accentMat, jointMat, 0.095, 0.72, true);
     this.leftArm.position.set(-0.38, 1.39, 0);
     this.group.add(this.leftArm);
 
-    this.rightArm = this.makeLimb(suitMat, fabricMat, accentMat, 0.095, 0.72, true);
+    this.rightArm = this.makeLimb(suitMat, fabricMat, accentMat, jointMat, 0.095, 0.72, true);
     this.rightArm.position.set(0.38, 1.39, 0);
     this.group.add(this.rightArm);
 
     // Legs
-    this.leftLeg = this.makeLimb(suitMat, fabricMat, accentMat, 0.12, 0.82, false);
+    this.leftLeg = this.makeLimb(suitMat, fabricMat, accentMat, jointMat, 0.12, 0.82, false);
     this.leftLeg.position.set(-0.16, 0.83, 0);
     this.group.add(this.leftLeg);
 
-    this.rightLeg = this.makeLimb(suitMat, fabricMat, accentMat, 0.12, 0.82, false);
+    this.rightLeg = this.makeLimb(suitMat, fabricMat, accentMat, jointMat, 0.12, 0.82, false);
     this.rightLeg.position.set(0.16, 0.83, 0);
     this.group.add(this.rightLeg);
 
@@ -127,6 +245,24 @@ export class AstronautAvatar {
     const bootR = bootL.clone();
     bootR.position.x = 0;
     this.rightLeg.add(bootR);
+    const treadMaps = getTireMaps();
+    const treadMat = new THREE.MeshStandardMaterial({
+      color: 0x1b1e22,
+      normalMap: treadMaps.normalMap,
+      normalScale: new THREE.Vector2(0.8, 0.8),
+      roughnessMap: treadMaps.roughnessMap,
+      roughness: 0.92,
+      metalness: 0.04
+    });
+    for (const leg of [this.leftLeg, this.rightLeg]) {
+      const sole = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.035, 0.35), treadMat);
+      sole.position.set(0, -0.855, 0.07);
+      leg.add(sole);
+      const toe = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 7), jointMat);
+      toe.scale.set(1, 0.55, 1.15);
+      toe.position.set(0, -0.79, 0.2);
+      leg.add(toe);
+    }
 
     // Small chest/helmet work light.
     const light = new THREE.PointLight(0xffe3c2, 0.8, 9, 2);
@@ -144,22 +280,25 @@ export class AstronautAvatar {
     this._lastYaw = 0;
   }
 
-  makeLimb(suitMat, fabricMat, accentMat, radius, length, isArm) {
+  makeLimb(suitMat, fabricMat, accentMat, jointMat, radius, length, isArm) {
     const pivot = new THREE.Group();
     const upper = new THREE.Mesh(new THREE.CapsuleGeometry(radius, length * 0.5, 4, 8), suitMat);
     upper.position.y = -length * 0.25;
     pivot.add(upper);
 
-    const joint = new THREE.Mesh(
-      new THREE.SphereGeometry(radius * 1.04, 8, 6),
-      new THREE.MeshStandardMaterial({ color: 0xbfc7cc, roughness: 0.45, metalness: 0.5 })
-    );
+    const joint = new THREE.Mesh(new THREE.SphereGeometry(radius * 1.04, 8, 6), jointMat);
     joint.position.y = -length * 0.52;
     pivot.add(joint);
 
     const lower = new THREE.Mesh(new THREE.CapsuleGeometry(radius * 0.9, length * 0.46, 4, 8), fabricMat);
     lower.position.y = -length * 0.75;
     pivot.add(lower);
+
+    if (!isArm) {
+      const knee = new THREE.Mesh(new THREE.BoxGeometry(radius * 1.6, radius * 1.3, radius * 0.55), jointMat);
+      knee.position.set(0, -length * 0.7, radius * 0.9);
+      pivot.add(knee);
+    }
 
     const cuff = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.94, 0.018, 5, 14), accentMat);
     cuff.rotation.x = Math.PI / 2;
