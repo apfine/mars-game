@@ -1,16 +1,28 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import Image from 'next/image';
 import { getPresenceClient } from '../utils/presenceClient.js';
 import CareerPanel from './CareerPanel.jsx';
+
+function IntelSeal({ className = '' }) {
+  return (
+    <svg className={className} viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+      <circle cx="32" cy="32" r="29" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      <circle cx="32" cy="32" r="23.5" fill="none" stroke="currentColor" strokeWidth="1" strokeDasharray="2 4" />
+      <path d="M32 7 36.5 23 53 23 39.8 33.2 44.8 50 32 39.6 19.2 50 24.2 33.2 11 23 27.5 23Z" fill="none" stroke="currentColor" strokeWidth="1.2" />
+      <circle cx="32" cy="32" r="4.6" fill="none" stroke="currentColor" strokeWidth="1.2" />
+      <path d="M32 0v7M32 57v7M0 32h7M57 32h7" stroke="currentColor" strokeWidth="1.2" />
+      <path d="M32 19v26M19 32h26" stroke="currentColor" strokeWidth=".7" opacity=".6" />
+    </svg>
+  );
+}
 
 export default function MarsCanvas() {
   const containerRef = useRef(null);
   const [loading, setLoading] = useState(true);
   const [loadingFade, setLoadingFade] = useState(false);
   const [progress, setProgress] = useState(12);
-  const [statusText, setStatusText] = useState('ESTABLISHING SATELLITE UPLINK...');
+  const [statusText, setStatusText] = useState('ESTABLISHING ENCRYPTED SATELLITE UPLINK...');
   const [career, setCareer] = useState(null);
 
   const dismissLoading = () => {
@@ -37,7 +49,7 @@ export default function MarsCanvas() {
       if (isMounted) {
         clearInterval(timer);
         setProgress(100);
-        setStatusText('EXPEDITION SYSTEMS OPERATIONAL');
+        setStatusText('CLEARANCE VERIFIED // SYSTEMS OPERATIONAL');
         dismissLoading();
       }
     }, 1400);
@@ -60,7 +72,7 @@ export default function MarsCanvas() {
           clearInterval(timer);
           clearTimeout(safetyTimeout);
           setProgress(100);
-          setStatusText('EXPEDITION SYSTEMS OPERATIONAL');
+          setStatusText('CLEARANCE VERIFIED // SYSTEMS OPERATIONAL');
           setTimeout(() => {
             if (isMounted) dismissLoading();
           }, 200);
@@ -103,6 +115,12 @@ export default function MarsCanvas() {
           aria-live="polite"
         >
           <div className="loading-card" onClick={(e) => e.stopPropagation()}>
+            <div className="loading-class-bar">
+              <span>CLASSIFIED // SCI // NOFORN</span>
+              <span>CASE FILE 04-1147</span>
+            </div>
+            <span className="loading-stamp" aria-hidden="true">TOP SECRET</span>
+
             <div className="loading-radar">
               <div className="radar-sweep"></div>
               <div className="radar-core"></div>
@@ -111,9 +129,12 @@ export default function MarsCanvas() {
             </div>
 
             <div className="loading-title-box">
-              <Image className="loading-brand-logo" src="/dunes-logo.svg" alt="DUNES" width={560} height={120} priority />
-              <h1 className="loading-title loading-subtitle">STARBASE MARS</h1>
-              <div className="loading-badge">OLYMPUS EXPEDITION // FLIGHT & ROVER SIMULATOR</div>
+              <div className="loading-agency">
+                <IntelSeal className="loading-seal" />
+                <span>MARS INTELLIGENCE DIRECTORATE</span>
+              </div>
+              <h1 className="loading-title loading-subtitle">FIELD STATION ARES</h1>
+              <div className="loading-badge">OPERATION RED DUST // FLIGHT &amp; FIELD SIMULATION</div>
             </div>
 
             <p className="loading-coords">
@@ -143,11 +164,40 @@ export default function MarsCanvas() {
               onClick={dismissLoading}
               aria-label="Enter Simulation"
             >
-              ENTER SIMULATION
+              AUTHENTICATE &amp; ENTER
             </button>
+            <div className="loading-footnote" aria-hidden="true">
+              DUNES PROGRAM // AUTHORIZED PERSONNEL ONLY // ALL ACTIVITY LOGGED
+            </div>
           </div>
         </div>
       )}
+
+      {/* Classified operations chrome */}
+      <div className="intel-screen" aria-hidden="true">
+        <div className="intel-grid" />
+        <div className="intel-scanlines" />
+        <div className="intel-vignette" />
+      </div>
+
+      <div className="intel-frame" aria-hidden="true">
+        <span className="intel-corner tl" />
+        <span className="intel-corner tr" />
+        <span className="intel-corner bl" />
+        <span className="intel-corner br" />
+        <span className="intel-rail intel-rail-left">CLASSIFIED // SCI // NOFORN // HANDLE VIA SECURE CHANNELS</span>
+        <span className="intel-rail intel-rail-right">AUTHORIZED PERSONNEL ONLY // DSN CHANNEL 7 // MARS THEATER</span>
+      </div>
+
+      <div className="intel-masthead" aria-hidden="true">
+        <div className="intel-masthead-left">
+          <IntelSeal className="intel-seal" />
+          <b>MARS DIRECTORATE</b>
+          <span>SPECIAL OPERATIONS DIVISION</span>
+        </div>
+        <div className="intel-masthead-center">OPERATION RED DUST // FIELD STATION ARES</div>
+        <div className="intel-masthead-right">CASE 04-1147 // DSN LINK SECURE</div>
+      </div>
 
       <div id="canvas-container" ref={containerRef} />
       {career && <CareerPanel career={career} />}
@@ -234,6 +284,10 @@ export default function MarsCanvas() {
 
         {/* Minimap Radar */}
         <canvas id="minimap" width="260" height="260" aria-label="Minimap"></canvas>
+        <div className="intel-radar-caption" aria-hidden="true">
+          <span>TACTICAL RADAR</span>
+          <span className="rdr">RNG 420 M</span>
+        </div>
 
         {/* 3D Waypoint Projector Badges */}
         <div id="waypoint-badges"></div>
