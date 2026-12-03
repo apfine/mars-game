@@ -1,5 +1,6 @@
 import './globals.css';
 import './intel.css';
+import './creative.css';
 
 export const metadata = {
   title: 'DUNES - Infinite Mars Driving Simulator',

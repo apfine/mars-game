@@ -1994,10 +1994,23 @@ body {
   }
 }
 
-/* Keep the tactical radar clear of the stacked command bar on touch layouts. */
+/* Keep the tactical radar clear of the stacked command bar on touch/narrow layouts,
+   and hide its bottom-anchored caption whenever the radar moves to the top strip
+   or when the viewport is too short for both radar and caption. */
 @media (hover: none) and (pointer: coarse), (max-width: 820px) {
   #minimap {
     top: calc(env(safe-area-inset-top, 0px) + 94px) !important;
+    bottom: auto !important;
+  }
+
+  .intel-radar-caption {
+    display: none;
+  }
+}
+
+@media (max-height: 460px) {
+  .intel-radar-caption {
+    display: none;
   }
 }
 

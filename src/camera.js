@@ -43,6 +43,7 @@ export class MarsCameraController {
     this.towerGimbalPitch = -0.45;              // looking down across chopsticks
 
     this.activeSimMode = 'rover'; // 'rover' | 'walking' | 'starship'
+    this.buildMode = false;
     this.isDragging = false;
     this.dragMoved = false;
     this.lastPointerX = 0;
@@ -62,6 +63,7 @@ export class MarsCameraController {
     const pointers = new Map();
     let pinchDistance = 0;
     this.domElement.addEventListener('pointerdown', (e) => {
+      if (this.buildMode) return;
       if (e.target && (e.target.tagName === 'BUTTON' || e.target.closest('button'))) return;
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pointers.size === 2) {
@@ -75,7 +77,7 @@ export class MarsCameraController {
     }, { signal: this.events.signal });
 
     window.addEventListener('pointermove', (e) => {
-      if (!pointers.has(e.pointerId)) return;
+      if (this.buildMode || !pointers.has(e.pointerId)) return;
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pointers.size >= 2) {
         const [a, b] = [...pointers.values()];
@@ -112,6 +114,7 @@ export class MarsCameraController {
     window.addEventListener('pointercancel', release, { signal: this.events.signal });
 
     this.domElement.addEventListener('wheel', (e) => {
+      if (this.buildMode) return;
       e.preventDefault();
       this.zoomBy(e.deltaY);
     }, { passive: false, signal: this.events.signal });

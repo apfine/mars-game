@@ -31,6 +31,7 @@ import { StarbaseSupercar } from '../vehicle/supercar.js';
 import { PLANET_PROFILES } from '../flight/planetProfiles.js';
 import { earthSurfaceHeight } from '../terrain/earthSurface.js';
 import { getMoonHeight, getMoonNormal } from '../terrain/moonSurface.js';
+import { CreativeBuildSystem } from '../creative/creativeBuild.js';
 
 export class MarsGameEngine {
   constructor(container, options = {}) {
@@ -77,6 +78,7 @@ export class MarsGameEngine {
 
     this.initSystems();
     this.initEvents();
+    this.creativeBuild = new CreativeBuildSystem(this);
 
     // Debug/automation handle used by the browser smoke tests. It also makes
     // it possible to inspect mission state from the developer console.
@@ -1200,9 +1202,11 @@ export class MarsGameEngine {
     // 3D Raycast Click on the Physical Launch Button on the Starbase Pedestal
     let pointerDownPos = null;
     this.onCanvasPointerDown = (e) => {
+      if (this.creativeBuild?.active) return;
       pointerDownPos = { x: e.clientX, y: e.clientY };
     };
     this.onCanvasPointerUp = (e) => {
+      if (this.creativeBuild?.active) return;
       if (!pointerDownPos) return;
       const moveDist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
       pointerDownPos = null;
@@ -1415,6 +1419,17 @@ export class MarsGameEngine {
     if (this.missionPhysics.phase !== FLIGHT_PHASES.INTERPLANETARY && this.journey.active) {
       this.journey.active = false;
       this.journey.transferTrail.material.opacity = 0;
+    }
+
+    // =========================================================
+    // CREATIVE SANDBOX BUILD MODE
+    // =========================================================
+    this.creativeBuild?.update(dt);
+    if (this.creativeBuild?.active) {
+      this.creativeBuild.render();
+      this.renderer.render(this.scene, this.camera);
+      this.notifyFirstFrame();
+      return;
     }
 
     // =========================================================
@@ -1701,6 +1716,7 @@ export class MarsGameEngine {
   destroy() {
     this.disposed = true;
     cancelAnimationFrame(this.animId);
+    this.creativeBuild?.dispose();
     this.career?.dispose();
     this.input?.dispose();
     this.hud?.dispose();

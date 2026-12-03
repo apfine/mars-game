@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getPresenceClient } from '../utils/presenceClient.js';
 import CareerPanel from './CareerPanel.jsx';
+import CreativeBuildHUD from './CreativeBuildHUD.jsx';
 
 function IntelSeal({ className = '' }) {
   return (
@@ -24,6 +25,7 @@ export default function MarsCanvas() {
   const [progress, setProgress] = useState(12);
   const [statusText, setStatusText] = useState('ESTABLISHING ENCRYPTED SATELLITE UPLINK...');
   const [career, setCareer] = useState(null);
+  const [gameEngine, setGameEngine] = useState(null);
 
   const dismissLoading = () => {
     setLoadingFade(true);
@@ -78,6 +80,7 @@ export default function MarsCanvas() {
           }, 200);
         }
       });
+      if (isMounted) setGameEngine(engine);
       import('../progression/controller.js').then(async ({ CareerController }) => {
         if (!isMounted || !engine) return;
         careerController = new CareerController(engine);
@@ -200,6 +203,7 @@ export default function MarsCanvas() {
       </div>
 
       <div id="canvas-container" ref={containerRef} />
+      {gameEngine && <CreativeBuildHUD engine={gameEngine} />}
       {career && <CareerPanel career={career} />}
       <div id="camera-zoom-controls" className="camera-zoom-controls" aria-label="Camera zoom controls">
         <button id="camera-zoom-in" type="button" aria-label="Zoom camera in" title="Zoom in">+</button>
