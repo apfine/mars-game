@@ -401,70 +401,119 @@ function buildOrbitConstellation(count, radius, height, accent, phaseOffset = 0)
 
 function createMiniStarship(accent = 0x79c9ff, tanker = false) {
   const group = new THREE.Group();
-  const steel = new THREE.MeshStandardMaterial({ color: 0xd7e0e7, metalness: 0.82, roughness: 0.26 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x242b33, metalness: 0.5, roughness: 0.55 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0xd9e1e8, metalness: 0.88, roughness: 0.24 });
+  const frost = new THREE.MeshStandardMaterial({ color: 0xeaf4ff, metalness: 0.25, roughness: 0.65 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x16191f, metalness: 0.35, roughness: 0.72 });
+  const loxMat = new THREE.MeshStandardMaterial({ color: 0x4fd2ff, emissive: 0x115577, emissiveIntensity: 0.35, metalness: 0.6, roughness: 0.3 });
+  const ch4Mat = new THREE.MeshStandardMaterial({ color: 0xffb84d, emissive: 0x663800, emissiveIntensity: 0.28, metalness: 0.6, roughness: 0.32 });
   const accentMat = new THREE.MeshStandardMaterial({
     color: accent,
     emissive: new THREE.Color(accent),
-    emissiveIntensity: 0.12,
+    emissiveIntensity: 0.16,
     metalness: 0.55,
     roughness: 0.42
   });
 
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(2.7, 3.2, 27, 18), steel);
-  body.position.y = 2.0;
+  // Full 1:1 Starship scale: 50m tall (y = 0..50), 9m diameter (r = 4.5m)
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 4.5, 34, 24), steel);
+  body.position.y = 17.0;
   group.add(body);
 
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(2.7, 9.5, 18), steel);
-  nose.position.y = 20.2;
-  group.add(nose);
-
-  const flapGeo = new THREE.BoxGeometry(0.5, 8.5, 2.0);
-  for (const side of [-1, 1]) {
-    for (const y of [12.5, -8.5]) {
-      const flap = new THREE.Mesh(flapGeo, dark);
-      flap.position.set(side * 3.3, y, -0.8);
-      flap.rotation.z = side * 0.15;
-      flap.rotation.y = Math.PI * 0.5;
-      group.add(flap);
-    }
+  // Subtle cryogenic frost band around the LOX/CH4 tank barrel on tankers
+  if (tanker) {
+    const frostBand = new THREE.Mesh(new THREE.CylinderGeometry(4.53, 4.53, 19, 24), frost);
+    frostBand.position.y = 14.5;
+    group.add(frostBand);
   }
 
+  // Tapered ogive-style nosecone (y = 34..50)
+  const nosePts = [
+    new THREE.Vector2(4.5, 0),
+    new THREE.Vector2(4.42, 3.8),
+    new THREE.Vector2(3.98, 7.6),
+    new THREE.Vector2(3.0, 11.4),
+    new THREE.Vector2(1.55, 14.4),
+    new THREE.Vector2(0.05, 16.0)
+  ];
+  const nose = new THREE.Mesh(new THREE.LatheGeometry(nosePts, 24), steel);
+  nose.position.y = 34.0;
+  group.add(nose);
+
+  // Black ceramic TPS heat-shield half-shell along windward belly (-Z)
+  const shield = new THREE.Mesh(
+    new THREE.CylinderGeometry(4.56, 4.56, 33.5, 18, 1, true, Math.PI * 0.52, Math.PI * 0.96),
+    dark
+  );
+  shield.position.y = 17.0;
+  group.add(shield);
+
+  // Forward & aft aero flaps
+  const fwdFlapGeo = new THREE.BoxGeometry(3.2, 6.8, 0.55);
+  const aftFlapGeo = new THREE.BoxGeometry(4.8, 12.2, 0.72);
+  for (const side of [-1, 1]) {
+    const fwd = new THREE.Mesh(fwdFlapGeo, dark);
+    fwd.position.set(side * 4.9, 40.5, -1.6);
+    fwd.rotation.z = side * -0.18;
+    group.add(fwd);
+
+    const aft = new THREE.Mesh(aftFlapGeo, dark);
+    aft.position.set(side * 6.0, 6.8, -1.6);
+    aft.rotation.z = side * -0.1;
+    group.add(aft);
+  }
+
+  // 6 Raptor engine bells (3 sea-level inner, 3 vacuum outer)
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
-    const bell = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.9, 2.2, 8), dark);
-    bell.position.set(Math.cos(a) * 1.7, -12.8, Math.sin(a) * 1.7);
+    const isVac = i % 2 === 1;
+    const r = isVac ? 2.8 : 1.3;
+    const bell = new THREE.Mesh(new THREE.CylinderGeometry(0.45, isVac ? 1.15 : 0.72, isVac ? 3.2 : 2.1, 10), dark);
+    bell.position.set(Math.cos(a) * r, -1.1, Math.sin(a) * r);
     group.add(bell);
-    if (i < 3) {
-      const glow = new THREE.Mesh(new THREE.CircleGeometry(0.5, 8), accentMat);
-      glow.rotation.x = Math.PI * 0.5;
-      glow.position.set(Math.cos(a) * 1.7, -13.95, Math.sin(a) * 1.7);
-      group.add(glow);
-    }
   }
 
   if (tanker) {
-    // A tanker is visually distinct without looking like a second vehicle
-    // glued across the first: two vertical cryogenic drums hug the hull,
-    // capped with steel bands and a forward docking collar.
-    for (const side of [-1, 1]) {
-      const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.65, 1.65, 14.5, 14), steel);
-      tank.position.set(side * 4.4, 0.2, 0);
-      group.add(tank);
-      for (const y of [-5.0, 5.4]) {
-        const band = new THREE.Mesh(new THREE.TorusGeometry(1.67, 0.16, 6, 16), accentMat);
-        band.position.set(side * 4.4, y, 0);
-        band.rotation.x = Math.PI * 0.5;
-        group.add(band);
-      }
+    // Dorsal Quick Disconnect (QD) Docking Port Assembly on +X mating flank (x = +4.5, y = 14)
+    const qd = new THREE.Group();
+    qd.position.set(4.5, 14.0, 0);
+    qd.rotation.z = -Math.PI * 0.5;
+    group.add(qd);
+
+    // Structural capture ring
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.24, 10, 24), dark);
+    ring.rotation.x = Math.PI * 0.5;
+    qd.add(ring);
+
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(1.78, 1.78, 0.35, 20), steel);
+    plate.position.y = 0.08;
+    qd.add(plate);
+
+    // 4 mechanical capture guide petals/latches
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+      const latch = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.9, 0.42), accentMat);
+      latch.position.set(Math.cos(a) * 1.65, 0.45, Math.sin(a) * 1.65);
+      latch.rotation.y = -a;
+      latch.rotation.z = 0.32;
+      qd.add(latch);
     }
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.32, 8, 20), accentMat);
-    collar.position.y = 22.4;
-    collar.rotation.x = Math.PI * 0.5;
-    group.add(collar);
-    const collarCore = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.55, 0.7, 14), dark);
-    collarCore.position.y = 23.0;
-    group.add(collarCore);
+
+    // Dual cryogenic couplers: LOX (cyan-frosted) & LCH4 (amber-insulated)
+    const loxPort = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 0.85, 14), loxMat);
+    loxPort.position.set(0, 0.45, 0.72);
+    qd.add(loxPort);
+
+    const ch4Port = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 0.85, 14), ch4Mat);
+    ch4Port.position.set(0, 0.45, -0.72);
+    qd.add(ch4Port);
+
+    // Alignment target cross + status strobes
+    const crossH = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.06, 0.1), accentMat);
+    crossH.position.set(0, 0.3, 0);
+    qd.add(crossH);
+    const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 1.4), accentMat);
+    crossV.position.set(0, 0.3, 0);
+    qd.add(crossV);
   }
 
   const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 6), new THREE.MeshBasicMaterial({ color: 0x66ff99 }));
@@ -999,55 +1048,87 @@ export class InterplanetaryJourney {
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
           float coast = 2300.0 + sin(vEarthLocalXZ.y * 0.00045) * 650.0
             + sin(vEarthLocalXZ.y * 0.0013) * 170.0 - vEarthLocalXZ.x;
-          if (coast >= 0.0) discard;`)
+          float coastWarp = coast + (wFbm(vEarthLocalXZ * 0.0025) - 0.5) * 42.0;
+          float shoreAlpha = smoothstep(4.0, -14.0, coastWarp);
+          if (shoreAlpha < 0.01) discard;`)
         .replace('#include <dithering_fragment>', `
           {
             vec3 viewVec = cameraPosition - vEarthWorldPos;
             float camDist = length(viewVec);
             vec3 V = viewVec / max(camDist, 0.001);
-            float detailFade = 1.0 - smoothstep(1200.0, 18000.0, camDist);
 
-            vec2 uvA = vEarthLocalXZ * 0.045 + vec2(uTime * 0.28, uTime * 0.16);
-            vec2 uvB = vEarthLocalXZ * 0.11 - vec2(uTime * 0.22, -uTime * 0.31);
+            // 3-tier distance fades so water reads real at 5m, 200m, 2km, and 15km+
+            float macroFade = 1.0 - smoothstep(14000.0, 52000.0, camDist);
+            float midFade = 1.0 - smoothstep(2200.0, 14000.0, camDist);
+            float capFade = 1.0 - smoothstep(280.0, 2200.0, camDist);
+
+            // Tier 1: Macro wind patches & long parallel ocean swell bands
+            vec2 macroUv = vEarthLocalXZ * 0.0018 + vec2(uTime * 0.035, uTime * 0.02);
+            vec2 windUv = vEarthLocalXZ * 0.0045 - vec2(uTime * 0.025, -uTime * 0.04);
+            float windPatch = wFbm(windUv);
+            float m0 = wFbm(macroUv + windPatch * 0.35);
+            float mx = wFbm(macroUv + vec2(0.08, 0.0) + windPatch * 0.35);
+            float mz = wFbm(macroUv + vec2(0.0, 0.08) + windPatch * 0.35);
+            vec3 macroGrad = vec3((m0 - mx) * 1.15, 0.0, (m0 - mz) * 1.15) * (0.45 + 0.75 * windPatch) * macroFade;
+
+            // Tier 2: Mid-scale crossing wind waves
+            vec2 uvA = vEarthLocalXZ * 0.026 + vec2(uTime * 0.24, uTime * 0.14);
+            vec2 uvB = vEarthLocalXZ * 0.058 - vec2(uTime * 0.21, -uTime * 0.29);
             float n0 = wFbm(uvA) * 0.58 + wFbm(uvB) * 0.42;
-            float nx = wFbm(uvA + vec2(0.28, 0.0)) * 0.58 + wFbm(uvB + vec2(0.28, 0.0)) * 0.42;
-            float nz = wFbm(uvA + vec2(0.0, 0.28)) * 0.58 + wFbm(uvB + vec2(0.0, 0.28)) * 0.42;
+            float nx = wFbm(uvA + vec2(0.24, 0.0)) * 0.58 + wFbm(uvB + vec2(0.24, 0.0)) * 0.42;
+            float nz = wFbm(uvA + vec2(0.0, 0.24)) * 0.58 + wFbm(uvB + vec2(0.0, 0.24)) * 0.42;
+            vec3 midGrad = vec3((n0 - nx) * 1.35, 0.0, (n0 - nz) * 1.35) * midFade;
 
-            vec2 capUv = vEarthLocalXZ * 0.38 + vec2(-uTime * 0.45, uTime * 0.35);
+            // Tier 3: Close-up capillary ripples for crisp micro-glints
+            vec2 capUv = vEarthLocalXZ * 0.34 + vec2(-uTime * 0.48, uTime * 0.36);
             float c0 = wNoise(capUv);
-            float cx = wNoise(capUv + vec2(0.35, 0.0));
-            float cz = wNoise(capUv + vec2(0.0, 0.35));
+            float cx = wNoise(capUv + vec2(0.32, 0.0));
+            float cz = wNoise(capUv + vec2(0.0, 0.32));
+            vec3 capGrad = vec3((c0 - cx) * 0.55, 0.0, (c0 - cz) * 0.55) * capFade;
 
-            vec3 rippleGrad = vec3((n0 - nx) * 0.95 + (c0 - cx) * 0.28, 0.0, (n0 - nz) * 0.95 + (c0 - cz) * 0.28) * detailFade;
-            vec3 N = normalize(vec3(-vWaveSlope.x * 1.4, 1.0, -vWaveSlope.y * 1.4) + rippleGrad);
+            vec3 N = normalize(vec3(-vWaveSlope.x * 1.6, 1.0, -vWaveSlope.y * 1.6) + macroGrad + midGrad + capGrad);
 
-            float depthT = clamp(-coast / 180.0, 0.0, 1.0);
-            vec3 shallowCol = vec3(0.06, 0.34, 0.42);
-            vec3 deepCol = vec3(0.012, 0.075, 0.16);
-            vec3 waterCol = mix(shallowCol, deepCol, depthT) * (0.85 + 0.3 * n0);
+            // Shallow turquoise/emerald shoals -> deep marine blue offshore
+            float depthT = clamp(-coastWarp / 320.0, 0.0, 1.0);
+            vec3 shoalCol = vec3(0.08, 0.44, 0.46);
+            vec3 midCol = vec3(0.024, 0.16, 0.28);
+            vec3 deepCol = vec3(0.009, 0.052, 0.125);
+            vec3 waterCol = mix(shoalCol, mix(midCol, deepCol, smoothstep(0.18, 1.0, depthT)), smoothstep(0.0, 0.45, depthT));
+            waterCol *= (0.82 + 0.28 * m0 + 0.16 * n0);
 
+            // Emerald-teal subsurface scattering through backlit wave crests
+            vec3 sunDir = normalize(uSunDir);
+            float sss = pow(clamp(dot(-V, sunDir), 0.0, 1.0), 3.0) * vWaveCrest * 0.38;
+            waterCol += vec3(0.04, 0.34, 0.32) * sss;
+
+            // Physical Schlick Fresnel sky reflection
             float ndotv = max(dot(N, V), 0.0);
             float fresnel = 0.02 + 0.98 * pow(1.0 - ndotv, 5.0);
             vec3 R = reflect(-V, N);
-            float skyT = clamp(R.y * 1.6, 0.0, 1.0);
-            vec3 skyRefl = mix(uSkyHorizon, uSkyZenith, pow(skyT, 0.65));
+            float skyT = clamp(R.y * 1.75, 0.0, 1.0);
+            vec3 skyRefl = mix(uSkyHorizon, uSkyZenith, pow(skyT, 0.62));
 
-            vec3 sunDir = normalize(uSunDir);
-            float sunGlint = pow(max(dot(R, sunDir), 0.0), 180.0) * 1.6;
-            float sunSheen = pow(max(dot(R, sunDir), 0.0), 22.0) * 0.16;
+            float sunGlint = pow(max(dot(R, sunDir), 0.0), 220.0) * 2.1;
+            float sunSheen = pow(max(dot(R, sunDir), 0.0), 24.0) * (0.14 + 0.12 * windPatch);
 
-            vec3 oceanFinal = mix(waterCol, skyRefl, clamp(fresnel * 0.88, 0.0, 0.94));
+            vec3 oceanFinal = mix(waterCol, skyRefl, clamp(fresnel * 0.86, 0.0, 0.92));
             oceanFinal += vec3(1.0, 0.96, 0.88) * (sunGlint + sunSheen);
 
-            // Shoreline surf foam + open-ocean crest whitecaps
-            float surfBand = 1.0 - smoothstep(0.0, 62.0, -coast);
-            float surfWave = 0.5 + 0.5 * sin(coast * 0.22 + uTime * 2.4 + n0 * 4.5);
-            float surfFoam = surfBand * smoothstep(0.35, 0.78, surfWave * (0.6 + 0.6 * n0));
-            float crestFoam = smoothstep(0.68, 0.96, vWaveCrest * n0) * 0.35;
-            float foam = clamp(surfFoam * 0.8 + crestFoam, 0.0, 1.0);
-            oceanFinal = mix(oceanFinal, vec3(0.84, 0.91, 0.94), foam);
+            // 3 concentric rolling white-foam surf bands + wind-blown open-ocean whitecaps
+            float surfBand = 1.0 - smoothstep(0.0, 92.0, -coastWarp);
+            float surfWave1 = smoothstep(0.60, 0.88, 0.5 + 0.5 * sin(coastWarp * 0.14 + uTime * 2.1 + n0 * 3.8));
+            float surfWave2 = smoothstep(0.68, 0.92, 0.5 + 0.5 * sin(coastWarp * 0.27 + uTime * 3.0 + m0 * 4.2));
+            float surfFoam = surfBand * max(surfWave1 * 0.85, surfWave2 * 0.65);
+            float crestFoam = smoothstep(0.66, 0.95, vWaveCrest * (0.45 + 0.75 * windPatch) * n0) * 0.42;
+            float foam = clamp(surfFoam + crestFoam, 0.0, 1.0);
+            oceanFinal = mix(oceanFinal, vec3(0.86, 0.92, 0.95), foam);
+
+            // Atmospheric horizon haze blend so distant ocean melts into Earth sky
+            float haze = smoothstep(8000.0, 95000.0, camDist);
+            oceanFinal = mix(oceanFinal, uSkyHorizon * 0.92, haze * 0.88);
 
             gl_FragColor.rgb = oceanFinal;
+            gl_FragColor.a *= shoreAlpha;
           }
           #include <dithering_fragment>`);
     };
@@ -1746,42 +1827,78 @@ export class InterplanetaryJourney {
         y: spec.y,
         speed: spec.speed
       };
-      ship.userData.dock = new THREE.Vector3(
-        -32 - i * 1.5,
-        5,
-        10 + i * 1.5
-      );
+      // Exact dorsal-to-dorsal mating offset: 4.5m receiver + 4.5m tanker + 1.8m QD bridge = 10.8m
+      ship.userData.dock = new THREE.Vector3(-10.8, 0, 0);
       ship.userData.tanker = spec.tanker;
       this.tankerShips.push(ship);
       this.tankerFleet.add(ship);
     }
     this.activeTanker = this.tankerShips[0];
 
-    // Visible cryogenic umbilical during hard dock / transfer.
-    // Flowing cryogenic umbilical: bright slugs of LOX / methane travel along
-    // the line toward the ship while a frost sheath breathes.
-    this.tankerHose = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.4, 0.4, 1, 14, 1, true),
-      new THREE.ShaderMaterial({
-        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
-        side: THREE.DoubleSide,
-        uniforms: { uTime: { value: 0 }, uFlow: { value: 0 }, uLen: { value: 1 } },
-        vertexShader: `varying vec2 vUv; void main(){vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
-        fragmentShader: `uniform float uTime,uFlow,uLen; varying vec2 vUv;
-          void main(){
-            float y=vUv.y*uLen;
-            float slug=pow(0.5+0.5*sin(y*0.55-uTime*14.0*uFlow),6.0);
-            float slug2=pow(0.5+0.5*sin(y*0.9-uTime*9.0*uFlow+2.0),8.0);
-            float ring=0.5+0.5*sin(vUv.x*6.2831853*3.0);
-            vec3 lox=vec3(0.45,0.85,1.0), ch4=vec3(1.0,0.72,0.45);
-            vec3 col=lox*(0.35+slug*1.6*uFlow)+ch4*slug2*0.9*uFlow;
-            float a=0.5+0.35*ring+0.4*uFlow;
-            gl_FragColor=vec4(col,clamp(a*(0.55+uFlow*0.45),0.0,1.0));
-          }`
-      })
+    // Mated QD Docking Collar + Dual Cryogenic Manifolds (LOX & LCH4) spanning the 1.8m gap at y = 14m
+    this.tankerBridge = new THREE.Group();
+    this.tankerBridge.position.set(-5.4, 14.0, 0);
+    this.tankerBridge.visible = false;
+    this.tankerFleet.add(this.tankerBridge);
+
+    const clampMat = new THREE.MeshStandardMaterial({ color: 0x262c36, metalness: 0.85, roughness: 0.32 });
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(1.85, 0.22, 10, 24), clampMat);
+    collar.rotation.y = Math.PI * 0.5;
+    this.tankerBridge.add(collar);
+
+    const mkFlowShader = (colorA, colorB) => new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+      side: THREE.DoubleSide,
+      uniforms: { uTime: { value: 0 }, uFlow: { value: 0 }, uLen: { value: 1.8 } },
+      vertexShader: `varying vec2 vUv; void main(){vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+      fragmentShader: `uniform float uTime,uFlow,uLen; varying vec2 vUv;
+        void main(){
+          float y=vUv.y*uLen;
+          float slug=pow(0.5+0.5*sin(y*3.2-uTime*16.0*uFlow),5.0);
+          float ring=0.5+0.5*sin(vUv.x*6.2831853*4.0);
+          vec3 col=mix(vec3(${colorA}), vec3(${colorB}), slug*uFlow);
+          float a=clamp(0.45+0.3*ring+0.4*uFlow,0.0,1.0);
+          gl_FragColor=vec4(col*(0.55+slug*1.4*uFlow),a);
+        }`
+    });
+
+    // Primary LOX manifold (cyan-frosted) — kept on this.tankerHose for compatibility
+    const pipeGeo = new THREE.CylinderGeometry(0.32, 0.32, 1.85, 14, 1, true);
+    pipeGeo.rotateZ(Math.PI * 0.5);
+    this.tankerHose = new THREE.Mesh(pipeGeo, mkFlowShader('0.25,0.72,1.0', '0.78,0.96,1.0'));
+    this.tankerHose.position.set(0, 0, 0.72);
+    this.tankerBridge.add(this.tankerHose);
+
+    // Secondary LCH4 methane manifold (amber-insulated)
+    this.tankerCh4Hose = new THREE.Mesh(pipeGeo, mkFlowShader('0.95,0.55,0.18', '1.0,0.88,0.52'));
+    this.tankerCh4Hose.position.set(0, 0, -0.72);
+    this.tankerBridge.add(this.tankerCh4Hose);
+
+    // Alignment laser beam visible during soft-dock final approach
+    const alignGeo = new THREE.CylinderGeometry(0.06, 0.06, 1, 8);
+    alignGeo.rotateZ(Math.PI * 0.5);
+    this.dockAlignLaser = new THREE.Mesh(
+      alignGeo,
+      new THREE.MeshBasicMaterial({ color: 0x00ff9f, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false })
     );
-    this.tankerHose.visible = false;
-    this.tankerFleet.add(this.tankerHose);
+    this.dockAlignLaser.visible = false;
+    this.tankerFleet.add(this.dockAlignLaser);
+
+    // Aft ullage settling thrusters (soft blue-white cold-gas cones fired during cryogenic transfer)
+    this.ullagePlumes = [];
+    const ullageGeo = new THREE.ConeGeometry(0.85, 8.5, 10, 1, true);
+    ullageGeo.rotateX(Math.PI);
+    const ullageMat = new THREE.MeshBasicMaterial({
+      color: 0x9bdcff, transparent: true, opacity: 0.42,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+    for (const ux of [-3.4, 3.4, -14.2, -7.4]) {
+      const cone = new THREE.Mesh(ullageGeo, ullageMat.clone());
+      cone.position.set(ux, -4.5, 0);
+      cone.visible = false;
+      this.tankerFleet.add(cone);
+      this.ullagePlumes.push(cone);
+    }
 
     const gcv = document.createElement('canvas'); gcv.width = gcv.height = 64;
     const gg = gcv.getContext('2d');
@@ -1831,48 +1948,72 @@ export class InterplanetaryJourney {
       this._lastTankerPhase = phase;
     }
     this._dockFlash = Math.max(0, this._dockFlash - dt * 1.4);
-    const flowTarget = phase === 'transfer' ? 1 : docked ? 0.12 : 0;
+    const flowTarget = phase === 'transfer' ? 1 : docked ? 0.14 : 0;
     this._hoseFlow += (flowTarget - this._hoseFlow) * Math.min(1, dt * 3);
-    const u = this.tankerHose.material.uniforms;
-    u.uTime.value = this.time; u.uFlow.value = this._hoseFlow;
-    const dock = active.userData.dock;
-    u.uLen.value = Math.hypot(dock.x, dock.y - 10, dock.z);
+    for (const h of [this.tankerHose, this.tankerCh4Hose]) {
+      if (!h?.material?.uniforms) continue;
+      h.material.uniforms.uTime.value = this.time;
+      h.material.uniforms.uFlow.value = this._hoseFlow;
+    }
+
+    // Aft ullage settling thrusters fire softly during cryogenic transfer
+    const ullageOn = phase === 'transfer';
+    for (let i = 0; i < (this.ullagePlumes?.length || 0); i++) {
+      const cone = this.ullagePlumes[i];
+      cone.visible = ullageOn;
+      if (ullageOn) {
+        cone.scale.y = 0.85 + Math.sin(this.time * 18 + i * 1.7) * 0.18;
+        cone.material.opacity = 0.28 + 0.14 * this._hoseFlow;
+      }
+    }
 
     // Coupling lights: pulse while connected, flash when the latches close.
     const pulse = 0.55 + 0.45 * Math.sin(this.time * 6);
     const lit = docked ? 1 : 0;
-    for (const [g, p] of [[this.dockGlowShip, new THREE.Vector3(0, 10, 0)], [this.dockGlowTanker, dock]]) {
+    const dockPoint = new THREE.Vector3(-5.4, 14, 0);
+    for (const [g, p] of [[this.dockGlowShip, new THREE.Vector3(-4.5, 14, 0)], [this.dockGlowTanker, new THREE.Vector3(-6.3, 14, 0)]]) {
       g.visible = lit > 0 || this._dockFlash > 0;
       g.position.copy(p);
       g.material.opacity = Math.min(1, lit * (0.35 + 0.4 * this._hoseFlow) * pulse + this._dockFlash);
-      g.scale.setScalar(5 + this._dockFlash * 26 + this._hoseFlow * 3);
+      g.scale.setScalar(2.6 + this._dockFlash * 11 + this._hoseFlow * 1.8);
     }
 
-    // Approach: cold-gas RCS puffs on the tanker, firing in staggered bursts.
-    const approaching = phase === 'rendezvous' || phase === 'soft-dock';
+    // Alignment laser beam spans between tanker QD and receiver flank during soft-dock
+    if (this.dockAlignLaser) {
+      const showLaser = phase === 'soft-dock';
+      this.dockAlignLaser.visible = showLaser;
+      if (showLaser) {
+        const gap = Math.max(0.2, Math.abs(active.position.x + 4.5) - 4.5);
+        this.dockAlignLaser.position.set((-4.5 + (active.position.x + 4.5)) * 0.5, 14.0, 0);
+        this.dockAlignLaser.scale.set(1, gap, 1);
+      }
+    }
+
+    // Approach & undock: cold-gas RCS puffs on the tanker
+    const approaching = phase === 'rendezvous' || phase === 'soft-dock' || phase === 'complete';
     for (let i = 0; i < 2; i++) {
       const g = i ? this.tankerRcsB : this.tankerRcsA;
       const on = approaching && Math.sin(this.time * 9 + i * 2.4) > -0.2 && Math.random() > 0.25;
       g.visible = on;
       if (on) {
-        g.position.copy(active.position).add(new THREE.Vector3(i ? -6 : 6, i ? 8 : -4, i ? -5 : 7));
-        g.material.opacity = 0.5 + Math.random() * 0.4;
-        g.scale.setScalar(5 + Math.random() * 4);
+        g.position.copy(active.position).add(new THREE.Vector3(i ? -4.8 : 4.8, i ? 34 : 6, i ? -2.2 : 2.2));
+        g.material.opacity = 0.48 + Math.random() * 0.35;
+        g.scale.setScalar(3.5 + Math.random() * 3.0);
       }
     }
 
-    // Venting mist: spawns at the coupling during flow and on latch-up.
+    // Cryogenic boil-off & purge mist venting from QD collar and receiver upper vent
     const m = this._mist;
-    const spawnRate = (this._hoseFlow * 55 + this._dockFlash * 160) * dt;
+    const spawnRate = (this._hoseFlow * 60 + this._dockFlash * 180 + (phase === 'complete' ? 85 : 0)) * dt;
     let spawn = spawnRate;
     let any = false;
     for (let i = 0; i < m.n; i++) {
       if (m.life[i] <= 0 && spawn > 0 && (spawn >= 1 || Math.random() < spawn)) {
         spawn -= 1;
-        m.life[i] = 1.2 + Math.random() * 1.6;
-        const o = Math.random() < 0.5 ? dock : this._dockShipPoint || (this._dockShipPoint = new THREE.Vector3(0, 10, 0));
+        m.life[i] = 1.1 + Math.random() * 1.5;
+        const o = Math.random() < 0.65 ? dockPoint : new THREE.Vector3(4.2, 32, 0);
         m.pos[i * 3] = o.x; m.pos[i * 3 + 1] = o.y; m.pos[i * 3 + 2] = o.z;
-        const sp = 5 + Math.random() * 9;
+        const sp = 3 + Math.random() * 7;
         const a = Math.random() * Math.PI * 2, b = Math.random() * 2 - 1, r = Math.sqrt(1 - b * b);
         m.vel[i * 3] = Math.cos(a) * r * sp; m.vel[i * 3 + 1] = b * sp; m.vel[i * 3 + 2] = Math.sin(a) * r * sp;
       }
@@ -1920,9 +2061,7 @@ export class InterplanetaryJourney {
     this.tankerFleet.quaternion.copy(physics.quaternion);
 
     const active = this.activeTanker;
-    const docked = this.tankerPhase === 'docked'
-      || this.tankerPhase === 'transfer'
-      || this.tankerPhase === 'complete';
+    const docked = this.tankerPhase === 'docked' || this.tankerPhase === 'transfer';
     for (const ship of this.tankerShips) {
       const st = ship.userData.station;
       st.angle += st.speed * dt;
@@ -1932,35 +2071,34 @@ export class InterplanetaryJourney {
         Math.sin(st.angle) * st.radius
       );
       if (ship === active && this.tankerActive) {
-        const dock = ship.userData.dock;
-        const approach = new THREE.Vector3(
-          dock.x + 260,
-          dock.y + 150,
-          dock.z + 240
-        );
+        const dock = ship.userData.dock; // (-10.8, 0, 0)
+        const holdPoint = new THREE.Vector3(-38.0, 0, 0);
+        const undockPoint = new THREE.Vector3(-26.0, 0, 0);
         if (docked) {
-          // Deterministic hard-dock pose: no frame-rate-dependent drift while
-          // propellant transfer is running.
+          // Deterministic mated dorsal-to-dorsal pose
           ship.position.copy(dock);
+          ship.rotation.set(0, 0, 0);
         } else if (this.tankerPhase === 'soft-dock') {
-          ship.position.copy(approach).lerp(dock, THREE.MathUtils.smoothstep(this.tankerProgress, 0, 1));
+          // Precision final approach: 38m hold -> 10.8m mated with smooth S-curve braking
+          const q = THREE.MathUtils.smootherstep(this.tankerProgress, 0, 1);
+          ship.position.copy(holdPoint).lerp(dock, q);
+          ship.rotation.set(0, 0, 0);
         } else if (this.tankerPhase === 'rendezvous') {
-          // Station -> approach -> dock, driven by mission progress rather
-          // than a dt-based lerp. This keeps the rendezvous readable at any
-          // frame rate and guarantees the tanker is alongside at 100%.
-          const p = THREE.MathUtils.smoothstep(this.tankerProgress, 0, 1);
+          // Smooth curved glideslope from station to 38m station-keeping hold point
+          const p = THREE.MathUtils.smootherstep(this.tankerProgress, 0, 1);
           const start = ship.userData.rendezvousStart || station;
-          if (p < 0.72) {
-            const q = THREE.MathUtils.smoothstep(p / 0.72, 0, 1);
-            ship.position.copy(start).lerp(approach, q);
-          } else {
-            const q = THREE.MathUtils.smoothstep((p - 0.72) / 0.28, 0, 1);
-            ship.position.copy(approach).lerp(dock, q);
-          }
+          ship.position.copy(start).lerp(holdPoint, p);
+          ship.position.y += Math.sin(p * Math.PI) * 18;
+          ship.rotation.set(0, (1 - p) * (st.angle + Math.PI * 0.5), 0);
+        } else if (this.tankerPhase === 'complete') {
+          // Purge & lateral undock separation before transfer burn
+          const q = THREE.MathUtils.smootherstep(this.tankerProgress, 0, 1);
+          ship.position.copy(dock).lerp(undockPoint, q);
+          ship.rotation.set(0, 0, 0);
         } else {
-          ship.position.copy(approach);
+          ship.position.copy(holdPoint);
+          ship.rotation.set(0, 0, 0);
         }
-        ship.rotation.set(0, Math.PI * 0.5, 0);
       } else {
         ship.position.copy(station);
         ship.rotation.set(0, st.angle + Math.PI * 0.5, 0);
@@ -1972,20 +2110,8 @@ export class InterplanetaryJourney {
     }
 
     this._updateDockingFx(dt, active, docked);
-    if (this.tankerHose && active) {
-      this.tankerHose.visible = docked;
-      if (docked) {
-        const start = new THREE.Vector3(0, 10, 0);
-        const end = active.userData.dock;
-        const dir = end.clone().sub(start);
-        const len = dir.length();
-        this.tankerHose.position.copy(start).addScaledVector(dir, 0.5);
-        this.tankerHose.scale.set(1, len, 1);
-        this.tankerHose.quaternion.setFromUnitVectors(
-          new THREE.Vector3(0, 1, 0),
-          dir.normalize()
-        );
-      }
+    if (this.tankerBridge && active) {
+      this.tankerBridge.visible = docked;
     }
   }
 

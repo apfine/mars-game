@@ -672,16 +672,27 @@ export class MarsGameEngine {
       this.tankerOps.phase = 'idle';
       physics.tankerActive = false;
       physics.tankerStatus = '';
+      physics.tankerTelemetry = null;
       this.journey.endTanker();
       return;
     }
 
+    const shipTonnes = Math.round((physics.starshipFuel || 0) / 100 * 1200);
+    const tankerTonnes = Math.round((ops.tankerRemainingKg || 0) / 1000);
     ops.timer += dt;
     if (ops.phase === 'rendezvous') {
       ops.progress = THREE.MathUtils.clamp(ops.timer / 5.0, 0, 1);
       this.journey.tankerProgress = ops.progress;
+      const rangeM = Math.max(27.2, (1 - ops.progress) * 842 + 27.2);
+      const closingRateMs = Number(((1 - ops.progress) * 18.5 + 1.2).toFixed(1));
       physics.tankerStatus = 'ORBITAL TANKER // RENDEZVOUS';
-      physics.opsMessage = `TANKER APPROACH // ${Math.round(ops.progress * 100)}%`;
+      physics.opsMessage = `TANKER APPROACH // ${Math.round(rangeM)} M · ${closingRateMs} M/S`;
+      physics.tankerTelemetry = {
+        active: true, phase: 'RENDEZVOUS', progress: ops.progress,
+        rangeM: Number(rangeM.toFixed(1)), closingRateMs,
+        manifoldBar: 0, cryoTempC: -183, loxFlowTs: 0, ch4FlowTs: 0,
+        shipTonnes, tankerTonnes, ullageActive: false
+      };
       this.flightHud?.notifyTanker?.('RENDEZVOUS', ops.progress);
       if (ops.progress >= 1) {
         ops.phase = 'soft-dock';
@@ -689,22 +700,38 @@ export class MarsGameEngine {
         ops.progress = 0;
         this.journey.setTankerPhase('soft-dock');
         physics.tankerStatus = 'ORBITAL TANKER // SOFT DOCK';
-        physics.opsMessage = 'DOCKING ALIGNMENT // CLOSING TO COLLAR';
+        physics.opsMessage = 'DOCKING ALIGNMENT // CLOSING TO QD COLLAR';
         this.flightHud?.notifyTanker?.('SOFT DOCK', 0);
       }
     } else if (ops.phase === 'soft-dock') {
       ops.progress = THREE.MathUtils.clamp(ops.timer / 2.2, 0, 1);
       this.journey.tankerProgress = ops.progress;
+      const rangeM = Math.max(0, (1 - ops.progress) * 27.2);
+      const closingRateMs = Number((0.15 + (1 - ops.progress) * 1.15).toFixed(2));
+      physics.tankerTelemetry = {
+        active: true, phase: 'SOFT CAPTURE', progress: ops.progress,
+        rangeM: Number(rangeM.toFixed(1)), closingRateMs,
+        manifoldBar: 0, cryoTempC: -183, loxFlowTs: 0, ch4FlowTs: 0,
+        shipTonnes, tankerTonnes, ullageActive: false
+      };
       if (ops.progress >= 1) {
         ops.phase = 'docking';
         ops.timer = 0;
         ops.progress = 0;
         this.journey.setTankerPhase('docked');
         physics.tankerStatus = 'ORBITAL TANKER // HARD DOCK';
-        physics.opsMessage = `HARD DOCK // TANKER ${Math.round(ops.tankerRemainingKg / 1000)} T AVAILABLE`;
+        physics.opsMessage = `HARD DOCK & LEAK CHECK // TANKER ${tankerTonnes} T`;
         this.flightHud?.notifyTanker?.('HARD DOCK', 0);
       }
     } else if (ops.phase === 'docking') {
+      const p = THREE.MathUtils.clamp(ops.timer / 1.2, 0, 1);
+      const manifoldBar = Number((3.8 + p * 2.4).toFixed(1));
+      physics.tankerTelemetry = {
+        active: true, phase: 'HARD DOCK & LEAK CHECK', progress: p,
+        rangeM: 0, closingRateMs: 0,
+        manifoldBar, cryoTempC: -183, loxFlowTs: 0, ch4FlowTs: 0,
+        shipTonnes, tankerTonnes, ullageActive: false
+      };
       if (ops.timer >= 1.2) {
         ops.phase = 'transfer'; ops.timer = 0; ops.progress = 0;
         this.journey.setTankerPhase('transfer');
@@ -719,7 +746,18 @@ export class MarsGameEngine {
       ops.progress = ops.targetTransferKg > 0 ? ops.transferredKg / ops.targetTransferKg : 1;
       physics.starshipFuel = Math.min(100, ops.fromFuel + ops.transferredKg / SHIP_PROPELLANT_CAPACITY_KG * 100);
       this.journey.tankerProgress = ops.progress;
-      physics.opsMessage = `CRYOGENIC TRANSFER // SHIP ${Math.round(physics.starshipFuel / 100 * 1200)} T · TANKER ${Math.round(ops.tankerRemainingKg / 1000)} T · MOVED ${Math.round(ops.transferredKg / 1000)} T`;
+      const totalFlowTs = dt > 0 ? moved / dt / 1000 : 0;
+      const loxFlowTs = Number((totalFlowTs * 0.78).toFixed(1));
+      const ch4FlowTs = Number((totalFlowTs * 0.22).toFixed(1));
+      const updatedShipT = Math.round(physics.starshipFuel / 100 * 1200);
+      const updatedTankerT = Math.round(ops.tankerRemainingKg / 1000);
+      physics.tankerTelemetry = {
+        active: true, phase: 'CRYO TRANSFER', progress: ops.progress,
+        rangeM: 0, closingRateMs: 0,
+        manifoldBar: 6.2, cryoTempC: -183, loxFlowTs, ch4FlowTs,
+        shipTonnes: updatedShipT, tankerTonnes: updatedTankerT, ullageActive: true
+      };
+      physics.opsMessage = `CRYO TRANSFER // SHIP ${updatedShipT} T · TANKER ${updatedTankerT} T · LOX ${loxFlowTs} / CH₄ ${ch4FlowTs} T/S`;
       this.flightHud?.notifyTanker?.('TRANSFER', ops.progress);
       if (ops.progress >= 1) {
         ops.phase = 'complete';
@@ -727,16 +765,26 @@ export class MarsGameEngine {
         ops.progress = 1;
         physics.starshipFuel = ops.targetFuel;
         physics.tankerStatus = 'ORBITAL TANKER // REFUEL COMPLETE';
-        physics.opsMessage = ops.target ? 'REFUEL COMPLETE // TRANSFER WINDOW OPEN' : 'REFUEL COMPLETE // DEORBIT AVAILABLE';
+        physics.opsMessage = ops.target ? 'PURGE & UNDOCK // TRANSFER WINDOW OPEN' : 'PURGE & UNDOCK // DEORBIT AVAILABLE';
         this.flightHud?.notifyTanker?.('COMPLETE', 1);
       }
     } else if (ops.phase === 'complete') {
+      const p = THREE.MathUtils.clamp(ops.timer / 1.4, 0, 1);
+      this.journey.tankerProgress = p;
+      const rangeM = Number((p * 15.2).toFixed(1));
+      physics.tankerTelemetry = {
+        active: true, phase: 'UNDOCKING', progress: p,
+        rangeM, closingRateMs: -1.8,
+        manifoldBar: Number(((1 - p) * 1.4).toFixed(1)), cryoTempC: -183, loxFlowTs: 0, ch4FlowTs: 0,
+        shipTonnes, tankerTonnes, ullageActive: false
+      };
       if (ops.timer > 1.4) {
         const target = ops.target;
         this.tankerOps.active = false;
         this.tankerOps.phase = 'idle';
         physics.tankerActive = false;
         physics.tankerStatus = '';
+        physics.tankerTelemetry = null;
         physics.opsMessage = '';
         this.journey.endTanker();
         if (target) this.startInterplanetaryTransfer(target);
@@ -748,6 +796,7 @@ export class MarsGameEngine {
   beginDeorbit() {
     if (!PLANET_PROFILES[this.missionPhysics.planetId]?.landable) return;
     if (this.missionPhysics.phase === FLIGHT_PHASES.ORBIT) {
+      this.setTimeScale(1);
       this.missionPhysics.triggerDeorbit();
       if (this.missionPhysics.phase !== FLIGHT_PHASES.ORBIT) {
         // Orbital camera angles can point straight down at the Starbase during
@@ -1520,6 +1569,15 @@ export class MarsGameEngine {
         }
         this.missionPhysics.boosterTracking = (nextMode === 'BOOSTER_CAM');
         this.flightHud.notifyCameraMode(nextMode);
+      }
+
+      // Auto-step-down high time warp during deorbit, entry, and powered landing for accurate Starbase catch
+      const pPhase = this.missionPhysics.phase;
+      if ((pPhase === FLIGHT_PHASES.LANDING_FLIP || pPhase === FLIGHT_PHASES.TOUCHDOWN ||
+           (pPhase === FLIGHT_PHASES.BELLYFLOP && this.missionPhysics.altitude < 8000)) && this.timeScale > 1) {
+        this.setTimeScale(1);
+      } else if ((pPhase === FLIGHT_PHASES.DEORBIT || pPhase === FLIGHT_PHASES.HYPERSONIC_ENTRY || pPhase === FLIGHT_PHASES.BELLYFLOP) && this.timeScale > 4) {
+        this.setTimeScale(4);
       }
 
       // Fixed upper bound per substep; distribute elapsed time instead of dropping it.

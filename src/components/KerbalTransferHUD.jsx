@@ -29,7 +29,8 @@ export default function KerbalTransferHUD({ engine }) {
         timeScale: engine.timeScale || 1,
         fuelPct: Math.round(p.starshipFuel || 0),
         requiredFuelPct: engine.getTransferFuelRequirement?.(maneuver.to) || 0,
-        tankerActive: Boolean(p.tankerActive)
+        tankerActive: Boolean(p.tankerActive),
+        tanker: p.tankerTelemetry || null
       });
     };
     tick();
@@ -38,6 +39,65 @@ export default function KerbalTransferHUD({ engine }) {
   }, [engine]);
 
   if (!state) return null;
+
+  const tanker = state.tanker?.active ? state.tanker : null;
+  if (tanker) {
+    const isTransfer = tanker.phase === 'CRYO TRANSFER';
+    const showRange = tanker.rangeM > 0 || tanker.phase === 'RENDEZVOUS' || tanker.phase === 'SOFT CAPTURE' || tanker.phase === 'UNDOCKING';
+    return (
+      <aside className="cp-ksp-hud" aria-label="Orbital Docking and Cryogenic Refueling">
+        <div className="cp-ksp-head">
+          <span className="cp-ksp-title">ORBITAL TANKER</span>
+          <span className={`cp-ksp-badge${isTransfer ? ' burn' : ''}`}>{tanker.phase}</span>
+        </div>
+        <div className="cp-ksp-stats">
+          {showRange ? (
+            <>
+              <div className="cp-ksp-stat">
+                <span>RANGE</span>
+                <b>{tanker.rangeM} m</b>
+              </div>
+              <div className="cp-ksp-stat">
+                <span>CLOSING RATE</span>
+                <b>{tanker.closingRateMs} m/s</b>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="cp-ksp-stat">
+                <span>MANIFOLD PRESS</span>
+                <b>{tanker.manifoldBar} bar</b>
+              </div>
+              <div className="cp-ksp-stat">
+                <span>CRYO TEMP</span>
+                <b>{tanker.cryoTempC}°C</b>
+              </div>
+            </>
+          )}
+          <div className="cp-ksp-stat">
+            <span>SHIP / TANKER</span>
+            <b>{tanker.shipTonnes} / {tanker.tankerTonnes} t</b>
+          </div>
+          <div className="cp-ksp-stat">
+            <span>{isTransfer ? 'LOX / CH₄ FLOW' : 'ULLAGE RCS'}</span>
+            <b>{isTransfer ? `${tanker.loxFlowTs}/${tanker.ch4FlowTs} t/s` : 'STANDBY'}</b>
+          </div>
+        </div>
+        <div className="cp-bar-track" aria-label="Docking progress">
+          <div
+            className="cp-bar-fill"
+            style={{
+              width: `${Math.round((tanker.progress || 0) * 100)}%`,
+              background: isTransfer ? 'var(--cp-mint)' : 'var(--cp-cyan)'
+            }}
+          />
+        </div>
+        <div style={{ fontSize: '9px', color: 'var(--cp-muted)', textAlign: 'center', letterSpacing: '0.1em' }}>
+          {isTransfer ? 'ULLAGE SETTLING THRUSTERS ACTIVE · BOIL-OFF VENTING' : 'QD DORSAL MATING · AUTONOMOUS R-BAR APPROACH'}
+        </div>
+      </aside>
+    );
+  }
 
   const isBurn = state.stage === 'INJECTION' || state.stage === 'CAPTURE';
   const burnPct = state.stage === 'CAPTURE'
