@@ -193,7 +193,6 @@ export class MarsGameEngine {
     this.scene.add(this.roverModel.group);
     this.physics = new MarsRoverPhysics(this.roverModel);
     this.obstacles = new StarbaseObstacleSystem(new THREE.Vector2(1400, 1150));
-    this.physics.setSurface((x, z, feetY = Infinity, maxStepUp = 1.5) => this.getSurfaceHeight(x, z, feetY, maxStepUp), null);
     this.physics.collider = {
       resolve: (pos, radius, feetY) => this.resolveWorldCollisions(pos, radius, feetY, 1.8)
     };
@@ -218,6 +217,7 @@ export class MarsGameEngine {
     this.scene.add(this.starship.group);
     this.missionPhysics = new StarshipMissionPhysics(this.starship, new THREE.Vector2(1400, 1150));
     this.missionPhysics.obstacles = this.obstacles;
+    this.physics.setSurface((x, z, feetY = Infinity, maxStepUp = 1.5) => this.getSurfaceHeight(x, z, feetY, maxStepUp), null);
 
     // Earth, the Moon, both satellite networks and the compressed interplanetary
     // cruise. Entry hands control back to the real flight integrator.
@@ -1258,16 +1258,17 @@ export class MarsGameEngine {
   }
 
   getSurfaceHeight(x, z, currentFeetY = Infinity, maxStepUp = 1.5) {
+    const planetId = this.missionPhysics?.planetId || 'mars';
     let base = 0;
-    if (this.missionPhysics.planetId === 'earth') {
-      base = this.missionPhysics.padGroundY + earthSurfaceHeight(
+    if (planetId === 'earth') {
+      base = (this.missionPhysics?.padGroundY || 0) + earthSurfaceHeight(
         x - this.missionPhysics.padCoords.x, z - this.missionPhysics.padCoords.y);
-      base = this.obstacles.supportHeight(x, z, base);
-    } else if (this.missionPhysics.planetId === 'miller') {
-      base = getMillerHeight(x, z, this.missionPhysics.localSurfaceTime);
+      base = this.obstacles?.supportHeight ? this.obstacles.supportHeight(x, z, base) : base;
+    } else if (planetId === 'miller') {
+      base = getMillerHeight(x, z, this.missionPhysics?.localSurfaceTime || 0);
     } else {
-      base = this.obstacles.supportHeight(x, z, this.missionPhysics.planetId === 'moon'
-        ? getMoonHeight(x, z) : getMarsHeight(x, z));
+      const terrainY = planetId === 'moon' ? getMoonHeight(x, z) : getMarsHeight(x, z);
+      base = this.obstacles?.supportHeight ? this.obstacles.supportHeight(x, z, terrainY) : terrainY;
     }
     if (this.creativeBuild?.supportHeight) {
       base = this.creativeBuild.supportHeight(x, z, base, currentFeetY, maxStepUp);
