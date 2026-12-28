@@ -623,7 +623,8 @@ export class MarsGameEngine {
       velocity: this.missionPhysics.velocity.clone()
     };
     if (!this.missionPhysics.triggerInterplanetary(target)) return false;
-    if (this.cameraController.getFlightMode() === 'BOOSTER_CAM') {
+    const camMode = this.cameraController.getFlightMode();
+    if (camMode === 'BOOSTER_CAM' || camMode === 'GROUND_CAM' || camMode === 'TOWER_CAM') {
       this.cameraController.setFlightMode('CHASE');
       this.missionPhysics.boosterTracking = false;
       this.flightHud?.notifyCameraMode('CHASE');

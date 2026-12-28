@@ -556,20 +556,6 @@ export class MarsCameraController {
       this.currentPos.set(bPos.x + ox, bPos.y + 35.0 + oy, bPos.z + oz);
       this.currentLook.set(bPos.x, bPos.y + 35.0, bPos.z);
 
-      // Prevent camera from penetrating planet during booster return
-      if (physics.planetId && physics.planetProfile && (physics.boosterState === 'BOOSTBACK' || physics.boosterState === 'DESCENT' || physics.boosterState === 'APPROACH')) {
-        const profile = physics.planetProfile;
-        const planetRadius = profile.radius || 3390000;
-        const planetPos = profile.position || new THREE.Vector3();
-        const camToPlanet = new THREE.Vector3().subVectors(this.currentPos, planetPos);
-        const distToPlanetCenter = camToPlanet.length();
-        const minCamDist = planetRadius * 1.12;
-        if (distToPlanetCenter < minCamDist) {
-          camToPlanet.normalize().multiplyScalar(minCamDist);
-          this.currentPos.copy(planetPos).add(camToPlanet);
-        }
-      }
-
       this.camera.fov = 62.0;
       this.camera.updateProjectionMatrix();
       const gH = this.surfaceHeight(this.currentPos.x, this.currentPos.z);
@@ -603,21 +589,6 @@ export class MarsCameraController {
       this.currentPos.copy(center).addScaledVector(dir, camDist);
       this.currentLook.copy(center);
       this.camera.up.copy(roof);
-
-      // Prevent camera from penetrating planet during orbit transfer
-      if (physics.planetId && physics.planetProfile) {
-        const profile = physics.planetProfile;
-        const planetRadius = profile.radius || 3390000; // meters, default Mars
-        const planetPos = profile.position || new THREE.Vector3();
-        const camToPlanet = new THREE.Vector3().subVectors(this.currentPos, planetPos);
-        const distToPlanetCenter = camToPlanet.length();
-        const minCamDist = planetRadius * 1.15; // 15% clearance above surface
-        if (distToPlanetCenter < minCamDist) {
-          // Push camera out to safe distance
-          camToPlanet.normalize().multiplyScalar(minCamDist);
-          this.currentPos.copy(planetPos).add(camToPlanet);
-        }
-      }
     } else if (mode === 'CHASE') {
       // Full 360° gimbal orbit around Starship (default angle frames ship + planet, drag or gimbal buttons rotate 360°)
       const baseYaw = (phase === 'ON_PAD' || phase === 'COUNTDOWN')
@@ -640,21 +611,6 @@ export class MarsCameraController {
 
       this.currentPos.set(shipPos.x + offsetX, shipPos.y + stackCenterY + offsetY, shipPos.z + offsetZ);
       this.currentLook.set(shipPos.x, shipPos.y + stackCenterY, shipPos.z);
-
-      // Prevent camera from penetrating planet during orbital/entry phases
-      if (physics.planetId && physics.planetProfile && (phase === 'ORBIT' || phase === 'DEORBIT' || phase === 'HYPERSONIC_ENTRY' || phase === 'BELLYFLOP' || phase === 'LANDING_FLIP' || phase === 'TOUCHDOWN')) {
-        const profile = physics.planetProfile;
-        const planetRadius = profile.radius || 3390000; // meters, default Mars
-        const planetPos = profile.position || new THREE.Vector3();
-        const camToPlanet = new THREE.Vector3().subVectors(this.currentPos, planetPos);
-        const distToPlanetCenter = camToPlanet.length();
-        const minCamDist = planetRadius * 1.12; // 12% clearance above surface
-        if (distToPlanetCenter < minCamDist) {
-          // Push camera out to safe distance
-          camToPlanet.normalize().multiplyScalar(minCamDist);
-          this.currentPos.copy(planetPos).add(camToPlanet);
-        }
-      }
     } else if (mode === 'COCKPIT') {
       // Starship flight deck camera with full 360° gimbal look-around
       const localNose = new THREE.Vector3(0, physics.vehicle?.isMated ? 115.0 : 42.0, 4.7);
@@ -677,20 +633,6 @@ export class MarsCameraController {
 
       this.currentPos.set(shipPos.x + ox, shipPos.y + stackCenterY + oy, shipPos.z + oz);
       this.currentLook.set(shipPos.x, shipPos.y + stackCenterY, shipPos.z);
-
-      // Prevent camera from penetrating planet in free orbit
-      if (physics.planetId && physics.planetProfile) {
-        const profile = physics.planetProfile;
-        const planetRadius = profile.radius || 3390000;
-        const planetPos = profile.position || new THREE.Vector3();
-        const camToPlanet = new THREE.Vector3().subVectors(this.currentPos, planetPos);
-        const distToPlanetCenter = camToPlanet.length();
-        const minCamDist = planetRadius * 1.15;
-        if (distToPlanetCenter < minCamDist) {
-          camToPlanet.normalize().multiplyScalar(minCamDist);
-          this.currentPos.copy(planetPos).add(camToPlanet);
-        }
-      }
     }
 
     // Smooth harmonic camera shake during engine burns and hypersonic re-entry
@@ -714,9 +656,11 @@ export class MarsCameraController {
       this.camera.position.copy(this.currentPos);
     }
 
-    const groundH = this.surfaceHeight(this.camera.position.x, this.camera.position.z);
-    if (this.camera.position.y < groundH + 2.5) {
-      this.camera.position.y = groundH + 2.5;
+    if (phase !== 'INTERPLANETARY' && phase !== 'ORBIT') {
+      const groundH = this.surfaceHeight(this.camera.position.x, this.camera.position.z);
+      if (this.camera.position.y < groundH + 2.5) {
+        this.camera.position.y = groundH + 2.5;
+      }
     }
 
     this.camera.lookAt(this.currentLook);

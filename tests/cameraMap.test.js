@@ -6,6 +6,7 @@ import { badgeOverlapsVehicle } from '../src/ui/hud.js';
 import { universalMapState } from '../src/ui/universalMap.js';
 import { MarsMap } from '../src/ui/map.js';
 import { SCENE_AU } from '../src/flight/orbitalMechanics.js';
+import { PLANET_PROFILES } from '../src/flight/planetProfiles.js';
 
 test('zoom works in chase and cockpit views and reset restores the view', () => {
   const camera = new THREE.PerspectiveCamera(65, 1, 0.1, 10000);
@@ -99,5 +100,34 @@ test('solar and Gargantua charts render from the current location', () => {
     map.drawSpaceLocal(canvas, actor);
   } finally {
     globalThis.document = previousDocument;
+  }
+});
+
+test('camera stays with Starship during interplanetary transfer for Mars and Earth profiles', () => {
+  const camera = new THREE.PerspectiveCamera(65, 1, 0.4, 20000000);
+  const controller = new MarsCameraController(camera, null);
+  for (const planetId of ['mars', 'earth']) {
+    const physics = {
+      planetId,
+      planetProfile: PLANET_PROFILES[planetId],
+      position: new THREE.Vector3(1400, 120000, 1150),
+      boosterPosition: new THREE.Vector3(1400, 0, 1150),
+      padCoords: new THREE.Vector2(1400, 1150),
+      padGroundY: 0,
+      padElevation: 22,
+      altitude: 120000,
+      phase: 'INTERPLANETARY',
+      boosterState: 'LEFT_BEHIND',
+      vehicle: { isMated: false },
+      quaternion: new THREE.Quaternion(),
+      yaw: 0, pitch: 0, roll: 0, mach: 0, throttle: 0, heat: 0
+    };
+    const shipCenter = physics.position.clone().add(new THREE.Vector3(0, 25, 0));
+    for (const mode of ['CHASE', 'FREE_ORBIT']) {
+      controller.setFlightMode(mode);
+      controller.updateFlight(1 / 60, physics);
+      const dist = camera.position.distanceTo(shipCenter);
+      assert.ok(dist > 40 && dist < 200, `${planetId} ${mode} ejected camera to ${dist}m`);
+    }
   }
 });
