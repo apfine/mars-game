@@ -32,6 +32,7 @@ import { PLANET_PROFILES } from '../flight/planetProfiles.js';
 import { earthSurfaceHeight } from '../terrain/earthSurface.js';
 import { getMoonHeight, getMoonNormal } from '../terrain/moonSurface.js';
 import { CreativeBuildSystem } from '../creative/creativeBuild.js';
+import { SurfaceMiningSystem } from '../terrain/mining.js';
 
 export class MarsGameEngine {
   constructor(container, options = {}) {
@@ -222,8 +223,14 @@ export class MarsGameEngine {
     // Earth, the Moon, both satellite networks and the compressed interplanetary
     // cruise. Entry hands control back to the real flight integrator.
     this.journey = new InterplanetaryJourney(this.scene, this.missionPhysics, this.starship, {
-      onArrive: (planetId, residualDeltaV = 0) => this.handlePlanetArrival(planetId, residualDeltaV)
+      onArrive: (planetId, residualDeltaV = 0) => this.handlePlanetArrival(planetId, residualDeltaV),
+      onStageChange: (stage) => {
+        if (stage === 'CAPTURE') this.setTimeScale(1);
+      }
     });
+    this.mining = new SurfaceMiningSystem(this.scene, this.missionPhysics.padCoords);
+    this.mining.setPlanet('mars', (x, z) => this.getSurfaceHeight(x, z));
+    this.miningHoldUI = false;
     this.trajectoryVisible = false;
     this.localTrajectory = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({
       color: 0xffcc55, transparent: true, opacity: 0.95, depthWrite: false, depthTest: false,
@@ -833,6 +840,7 @@ export class MarsGameEngine {
     }
     if (this.terrain?.group) this.terrain.group.visible = planetId === 'mars' || planetId === 'moon';
     if (this.millerOcean) this.millerOcean.group.visible = planetId === 'miller';
+    this.mining?.setPlanet(planetId, (x, z) => this.getSurfaceHeight(x, z));
     if (this.starship?.launchPadGroup) this.starship.launchPadGroup.visible = Boolean(PLANET_PROFILES[planetId]?.landable) && planetId !== 'miller';
     if (this.roverModel?.group) this.roverModel.group.visible = planetId !== 'miller' && this.mode === 'rover';
     if (this.roadster?.group) this.roadster.group.visible = planetId !== 'miller' && this.roadster.enabled;
@@ -857,6 +865,15 @@ export class MarsGameEngine {
     this.camera.near = 0.4;
     this.camera.far = far;
     this.camera.updateProjectionMatrix();
+  }
+
+  warpToEncounter() {
+    if (!this.journey?.active) return;
+    if (this.journey.transferStage === 'COAST') {
+      this.setTimeScale(100);
+    } else {
+      this.setTimeScale(1);
+    }
   }
 
   toggleRoadster() {
@@ -1741,6 +1758,11 @@ export class MarsGameEngine {
 
     // Keep Starbase visible from anywhere within 1,200m so the 145m Mechazilla tower is a landmark on approach
     const activeActorPos = this.mode === 'walking' ? this.walker.position : this.mode === 'roadster' ? this.activeCar.group.position : this.physics.position;
+    if (this.mining) {
+      const canMine = this.mode !== 'starship' && !this.creativeBuild?.active;
+      const isMiningInput = Boolean(this.miningHoldUI || this.input?.keys?.KeyG);
+      this.mining.update(dt, activeActorPos, isMiningInput, canMine);
+    }
     const sbDx = activeActorPos.x - 1400;
     const sbDz = activeActorPos.z - 1150;
     this.starship.group.visible = (sbDx * sbDx + sbDz * sbDz) <= 1200 * 1200;
@@ -1796,6 +1818,7 @@ export class MarsGameEngine {
     this.localTrajectory.material.dispose();
     this.terrain.dispose();
     this.millerOcean?.dispose();
+    this.mining?.dispose();
     this.renderer.dispose();
   }
 }

@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { getPresenceClient } from '../utils/presenceClient.js';
 import CreativeBuildHUD from './CreativeBuildHUD.jsx';
 import ShortcutsModal from './ShortcutsModal.jsx';
+import KerbalTransferHUD from './KerbalTransferHUD.jsx';
+import MiningHUD from './MiningHUD.jsx';
 
 function IntelSeal({ className = '' }) {
   return (
@@ -178,6 +180,8 @@ export default function MarsCanvas() {
 
       <div id="canvas-container" ref={containerRef} />
       {gameEngine && <CreativeBuildHUD engine={gameEngine} />}
+      {gameEngine && <KerbalTransferHUD engine={gameEngine} />}
+      {gameEngine && <MiningHUD engine={gameEngine} />}
       <ShortcutsModal engine={gameEngine} />
 
       {/* =========================================================

@@ -2039,7 +2039,80 @@ export class InterplanetaryJourney {
     this.transferTrail.frustumCulled = false;
     this.transferTrail.renderOrder = 3;
     this.transferGroup.add(this.transferTrail);
-    this.showTrajectory = false;
+    this.showTrajectory = true;
+  }
+
+  // KSP-style maneuver node telemetry for both active transfers and orbit planning.
+  getManeuverTelemetry(previewTarget = null) {
+    if (this.active && this.orbit) {
+      const targetPos = (this.target === 'moon' ? this.moonEphemeris : this.bodyEphemeris?.get(this.target)) || this.physics.position;
+      const distKm = Math.round(Math.hypot(
+        this.physics.position.x - targetPos.x,
+        this.physics.position.z - targetPos.z
+      ) / SCENE_AU * AU / 1000);
+      const totalDays = Math.max(1, Math.round((this.orbit.seconds || 0) / 86400));
+      const elapsedDays = Math.round((this.progress || 0) * totalDays);
+      const injReq = Math.round(this.orbit.injectionDeltaV || 0);
+      const injDone = Math.round(Math.min(this.burnDeltaV || 0, injReq));
+      const capReq = Math.round(this.captureRequiredDeltaV || 0);
+      const capDone = Math.round(Math.min(this.captureDeltaV || 0, capReq));
+      return {
+        active: true,
+        stage: this.transferStage || 'COAST',
+        from: this.planetId,
+        to: this.target,
+        routeKind: this.routeKind,
+        injectionDeltaV: injReq,
+        burnDeltaV: injDone,
+        remainingInjectionDeltaV: Math.max(0, injReq - injDone),
+        captureRequiredDeltaV: capReq,
+        captureDeltaV: capDone,
+        remainingCaptureDeltaV: Math.max(0, capReq - capDone),
+        phaseAngleDeg: Math.round(((this.orbit.phaseAngle || 0) * 180) / Math.PI),
+        progress: this.progress || 0,
+        speedKmS: ((this.physics.speed || 0) / 1000).toFixed(1),
+        distanceKm: distKm,
+        elapsedDays,
+        totalDays
+      };
+    }
+
+    const to = previewTarget || this.physics?.destination || (this.planetId === 'mars' || this.planetId === 'moon' ? 'earth' : 'mars');
+    if (!to || to === this.planetId) return null;
+    const kind = transferKind(this.planetId, to);
+    if (kind !== 'kepler') {
+      return {
+        active: false,
+        stage: 'PLANNED',
+        from: this.planetId,
+        to,
+        routeKind: kind,
+        injectionDeltaV: 0,
+        captureRequiredDeltaV: 0,
+        phaseAngleDeg: 0,
+        totalDays: kind === 'wormhole' ? 1 : 0,
+        fuelPct: Math.round(this.physics?.starshipFuel || 0)
+      };
+    }
+    const orbit = createTransfer(this.planetId, to);
+    const dest = PLANET_PROFILES[to];
+    const orbitRadius = (dest?.radius || 0) + (dest?.entryAltitude || 0);
+    const circularSpeed = dest && orbitRadius ? Math.sqrt(dest.gravity * dest.radius ** 2 / orbitRadius) : 0;
+    const capDv = circularSpeed
+      ? Math.sqrt(orbit.arrivalRelativeSpeed ** 2 + 2 * circularSpeed ** 2) - circularSpeed
+      : 0;
+    return {
+      active: false,
+      stage: 'PLANNED',
+      from: this.planetId,
+      to,
+      routeKind: kind,
+      injectionDeltaV: Math.round(orbit.injectionDeltaV),
+      captureRequiredDeltaV: Math.round(capDv),
+      phaseAngleDeg: Math.round((orbit.phaseAngle * 180) / Math.PI),
+      totalDays: Math.max(1, Math.round(orbit.seconds / 86400)),
+      fuelPct: Math.round(this.physics?.starshipFuel || 0)
+    };
   }
 
   start(target = 'earth') {
@@ -2050,6 +2123,7 @@ export class InterplanetaryJourney {
     this.routeKind = transferKind(this.planetId, target);
     this.transferStage = this.routeKind === 'kepler' ? 'ALIGN' : 'TRANSIT';
     this.physics.transferStage = this.transferStage;
+    this.options.onStageChange?.(this.transferStage);
     this._alignStartQuaternion.copy(this.physics.quaternion);
     this.stageClock = 0;
     this.burnDeltaV = 0;
@@ -2518,6 +2592,13 @@ export class InterplanetaryJourney {
 
     if (!this.active) return;
     if (this.transferStage === 'CAPTURE') {
+      // KSP-style retrograde capture burn: orient ship engines forward (-velocity) to brake into orbit
+      const retro = this._retroDir || (this._retroDir = new THREE.Vector3());
+      retro.copy(this._pathTangent).negate().normalize();
+      if (retro.lengthSq() > 0.5) {
+        this._alignTargetQuaternion.setFromUnitVectors(this._upAxis, retro);
+        this.physics.quaternion.slerp(this._alignTargetQuaternion, Math.min(1, dt * 3.5));
+      }
       const priorDeltaV = this.captureDeltaV;
       const burnDt = Math.min(4, dt * 35);
       const substeps = Math.max(1, Math.ceil(burnDt / .25));
@@ -2532,8 +2613,9 @@ export class InterplanetaryJourney {
       this.physics.velocity.addScaledVector(this._pathTangent, -(this.captureDeltaV - priorDeltaV));
       this.physics.speed = this.physics.velocity.length();
       this.vehicle.setStarshipThrottle(1, true);
-      this.transferStatus = `ORBIT INSERTION BURN // ${Math.round(Math.min(this.captureDeltaV, this.captureRequiredDeltaV))}/${Math.round(this.captureRequiredDeltaV)} M/S · SHIP TANK ${Math.round(this.physics.starshipFuel)}%`;
+      this.transferStatus = `RETROGRADE CAPTURE BURN // ${Math.round(Math.min(this.captureDeltaV, this.captureRequiredDeltaV))}/${Math.round(this.captureRequiredDeltaV)} M/S · TANK ${Math.round(this.physics.starshipFuel)}%`;
       this.physics.transferStatus = this.transferStatus;
+      this.physics.maneuver = this.getManeuverTelemetry();
       if (this.captureDeltaV >= this.captureRequiredDeltaV || this.physics.starshipFuel <= .001) {
         this.arrived = true;
         this.active = false;
@@ -2731,11 +2813,13 @@ export class InterplanetaryJourney {
     if (this.routeKind === 'kepler' && t > 0.92) status = `${this.target === 'moon' ? 'LUNAR APPROACH' : 'ORBIT INSERTION'} // ${this.target.toUpperCase()} · DAY ${elapsedDays}/${totalTransferDays}`;
     this.transferStatus = status;
     this.physics.transferStatus = status;
+    this.physics.maneuver = this.getManeuverTelemetry();
 
     if (t >= 1 && !this.arrived) {
       if (this.routeKind === 'kepler' && this.captureRequiredDeltaV > 0) {
         this.transferStage = 'CAPTURE';
         this.physics.transferStage = 'CAPTURE';
+        this.options.onStageChange?.('CAPTURE');
         return;
       }
       this.arrived = true;

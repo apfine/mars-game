@@ -10,6 +10,7 @@ const GROUPS = [
       ['Drive / Walk', 'W A S D / Arrows'],
       ['Boost / Sprint', 'Shift'],
       ['Handbrake', 'Space'],
+      ['Mine Ore Deposit (Hold)', 'G'],
       ['EVA / Board Vehicle', 'E'],
       ['Launch Pad / Lights', 'F'],
       ['Toggle Headlights', 'L'],
