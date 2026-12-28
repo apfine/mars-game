@@ -238,12 +238,43 @@ export class StarbaseSupercar {
     this.speed = THREE.MathUtils.damp(this.speed, input.handbrake ? 0 : target, input.handbrake ? 8 : 2.8, dt);
     if (Math.abs(this.speed) < 0.05) this.speed = 0;
     this.yaw -= (input.steer || 0) * Math.min(1, Math.abs(this.speed) / 6) * Math.sign(this.speed || 1) * 1.7 * dt;
-    this.group.position.x += Math.sin(this.yaw) * this.speed * dt;
-    this.group.position.z += Math.cos(this.yaw) * this.speed * dt;
-    this.group.position.y = groundHeight(this.group.position.x, this.group.position.z);
-    resolveCollisions?.(this.group.position, 1.25, this.group.position.y);
-    this.group.position.y = groundHeight(this.group.position.x, this.group.position.z);
-    this.group.rotation.y = this.yaw;
+
+    // Distance-based substepping so high-speed supercars cannot tunnel through thin gates or walls
+    const totalDist = Math.abs(this.speed) * dt;
+    const substeps = Math.max(1, Math.ceil(totalDist / 0.45));
+    const subDt = dt / substeps;
+    const sinY = Math.sin(this.yaw);
+    const cosY = Math.cos(this.yaw);
+
+    for (let s = 0; s < substeps; s++) {
+      this.group.position.x += sinY * this.speed * subDt;
+      this.group.position.z += cosY * this.speed * subDt;
+      const gY = groundHeight(this.group.position.x, this.group.position.z, this.group.position.y, 1.2);
+      this.group.position.y = gY;
+      if (resolveCollisions) {
+        const hit = resolveCollisions(this.group.position, 1.65, gY, 1.3);
+        if (hit) {
+          const vn = sinY * hit.nx + cosY * hit.nz;
+          if (vn * this.speed < 0) {
+            this.speed *= Math.max(0, 1 - Math.abs(vn));
+            if (Math.abs(this.speed) < 0.2) this.speed = 0;
+          }
+        }
+      }
+    }
+
+    const x = this.group.position.x;
+    const z = this.group.position.z;
+    const centerY = groundHeight(x, z, this.group.position.y, 1.2);
+    const frontY = groundHeight(x + sinY * 1.35, z + cosY * 1.35, centerY, 1.2);
+    const rearY = groundHeight(x - sinY * 1.35, z - cosY * 1.35, centerY, 1.2);
+    const rightY = groundHeight(x + cosY * 0.94, z - sinY * 0.94, centerY, 1.2);
+    const leftY = groundHeight(x - cosY * 0.94, z + sinY * 0.94, centerY, 1.2);
+    this.group.position.y = centerY;
+
+    const pitch = THREE.MathUtils.clamp(Math.atan2(rearY - frontY, 2.7), -0.45, 0.45);
+    const roll = THREE.MathUtils.clamp(Math.atan2(rightY - leftY, 1.88), -0.35, 0.35);
+    this.group.rotation.set(pitch, this.yaw, roll, 'YXZ');
 
     // Spin wheels proportionally to linear ground speed and steer front pivots
     const spin = (this.speed * dt) / WHEEL_RADIUS;

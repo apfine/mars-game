@@ -20,6 +20,18 @@ const IDLE_MS = 7000;
 
 export function initPanelManager(root = document) {
   if (typeof window === 'undefined') return () => {};
+  // Clear any legacy dragged offsets so HUD cards never overlap
+  try { localStorage.removeItem(LAYOUT_KEY); } catch (_) {}
+  const selector = MOVABLE.join(',');
+  document.querySelectorAll(selector).forEach((el) => {
+    el.style.translate = '';
+    el.classList.remove('ui-movable');
+  });
+  return () => {};
+}
+
+function _legacyInitPanelManager(root = document) {
+  if (typeof window === 'undefined') return () => {};
   const selector = MOVABLE.join(',');
   let layout = {};
   try { layout = JSON.parse(localStorage.getItem(LAYOUT_KEY) || '{}'); } catch (_) { layout = {}; }

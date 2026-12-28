@@ -798,9 +798,12 @@ export class StarshipMissionPhysics {
       : this.planetId === 'moon' ? getMoonHeight(this.position.x, this.position.z)
         : this.planetId === 'miller' ? getMillerHeight(this.position.x, this.position.z, this.localSurfaceTime)
           : getMarsHeight(this.position.x, this.position.z);
+    const supportedTerrainY = this.obstacles?.supportHeight
+      ? this.obstacles.supportHeight(this.position.x, this.position.z, localTerrainY)
+      : localTerrainY;
     const supportFloorY = (this.vehicle.isMated && Math.hypot(this.position.x - this.padCoords.x, this.position.z - this.padCoords.y) < 30.0)
       ? this.padElevation
-      : (this.shipCaughtByTower ? this.shipCatchBaseY : localTerrainY);
+      : (this.shipCaughtByTower ? this.shipCatchBaseY : supportedTerrainY);
 
     this.altitude = Math.max(0.0, this.position.y - this.padElevation);
     const agl = Math.max(0.0, this.position.y - supportFloorY);
@@ -1862,6 +1865,18 @@ export class StarshipMissionPhysics {
 
     if (this.boosterState !== BOOSTER_STATES.CAUGHT) {
       this.boosterPosition.addScaledVector(this.boosterVelocity, dt);
+      const boosterTerrainY = this.planetId === 'earth'
+        ? this.padGroundY + earthSurfaceHeight(this.boosterPosition.x - this.padCoords.x, this.boosterPosition.z - this.padCoords.y)
+        : this.planetId === 'moon' ? getMoonHeight(this.boosterPosition.x, this.boosterPosition.z)
+          : this.planetId === 'miller' ? getMillerHeight(this.boosterPosition.x, this.boosterPosition.z, this.localSurfaceTime)
+            : getMarsHeight(this.boosterPosition.x, this.boosterPosition.z);
+      const boosterFloorY = this.obstacles?.supportHeight
+        ? this.obstacles.supportHeight(this.boosterPosition.x, this.boosterPosition.z, boosterTerrainY)
+        : boosterTerrainY;
+      if (this.boosterPosition.y < boosterFloorY) {
+        this.boosterPosition.y = boosterFloorY;
+        if (this.boosterVelocity.y < 0) this.boosterVelocity.set(0, 0, 0);
+      }
     }
     this.boosterAltitude = Math.max(0, this.boosterPosition.y - targetCatchElevation);
     this.boosterSpeed = this.boosterVelocity.length();

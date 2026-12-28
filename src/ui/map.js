@@ -31,8 +31,15 @@ export class MarsMap {
     document.getElementById('map-local-btn')?.addEventListener('click', () => this.setView('local'));
     document.getElementById('map-universal-btn')?.addEventListener('click', () => this.setView('universal'));
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'KeyM') this.toggle();
-      else if (e.code === 'Escape' && this.open) this.toggle(false);
+      if (e.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+      if (document.body?.classList?.contains('creative-build-active')) return;
+      if (document.getElementById('shortcuts-modal')) return;
+      if (e.code === 'KeyM') {
+        document.querySelectorAll('.spx-dropdown-menu.open').forEach((el) => el.classList.remove('open'));
+        this.toggle();
+      } else if (e.code === 'Escape' && this.open) {
+        this.toggle(false);
+      }
     });
   }
 

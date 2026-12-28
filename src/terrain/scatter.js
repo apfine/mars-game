@@ -848,6 +848,10 @@ export class MarsScatterManager {
         test(m.coords.x, m.coords.y, 2.6, Infinity);
       }
     }
+    if (best) {
+      pos.x += best.nx * best.pen;
+      pos.z += best.nz * best.pen;
+    }
     return best;
   }
 

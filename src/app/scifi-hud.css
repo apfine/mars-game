@@ -1,0 +1,513 @@
+/* ============================================================================
+   UNIFIED MODERN SCI-FI HUD THEME
+   Inspired by Starfield, No Man's Sky, Elite Dangerous & KSP 2.
+   Flat z-index stack, zero overlap across desktop & mobile, zero !important wars.
+   ============================================================================ */
+
+:root {
+  --sf-bg: rgba(8, 13, 21, 0.78);
+  --sf-bg-strong: rgba(6, 10, 17, 0.92);
+  --sf-border: rgba(150, 200, 232, 0.22);
+  --sf-border-strong: rgba(108, 229, 255, 0.48);
+  --sf-text: #eaf3fa;
+  --sf-muted: rgba(182, 204, 222, 0.72);
+  --sf-cyan: #6ce5ff;
+  --sf-amber: #ffb84d;
+  --sf-mint: #5ce6b0;
+  --sf-red: #ff5c4d;
+  --sf-radius: 10px;
+  --sf-blur: blur(18px) saturate(135%);
+  --sf-font-ui: 'Inter', 'Space Grotesk', system-ui, -apple-system, sans-serif;
+  --sf-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* Remove legacy intel masthead / scanlines / frame clutter completely */
+.intel-screen,
+.intel-frame,
+.intel-masthead,
+.intel-radar-caption,
+.camera-zoom-controls,
+.spx-live-badge {
+  display: none !important;
+}
+
+/* Hide legacy duplicate Career launcher/pinned UI */
+.career-ui {
+  display: none !important;
+}
+
+/* Flat, clean top bars positioned at top safe-area (no 34px masthead offset) */
+.spx-top-bar {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top));
+  left: max(14px, env(safe-area-inset-left));
+  right: max(14px, env(safe-area-inset-right));
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+  z-index: 40;
+}
+
+.spx-top-left,
+.spx-top-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  pointer-events: auto;
+}
+
+/* Modern sci-fi pill button */
+.spx-pill-btn,
+.spx-badge,
+.spx-stage-btn,
+.sf-icon-btn {
+  font-family: var(--sf-font-ui);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sf-text);
+  background: var(--sf-bg);
+  border: 1px solid var(--sf-border);
+  border-radius: 8px;
+  backdrop-filter: var(--sf-blur);
+  -webkit-backdrop-filter: var(--sf-blur);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.36);
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease, transform 120ms ease;
+}
+
+.spx-pill-btn {
+  min-height: 36px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.spx-pill-btn:hover {
+  border-color: var(--sf-border-strong);
+  background: rgba(16, 28, 44, 0.88);
+  color: #fff;
+}
+
+.spx-badge {
+  min-height: 36px;
+  padding: 0 13px;
+  display: inline-flex;
+  align-items: center;
+  border-left: 2px solid var(--sf-cyan);
+  color: var(--sf-cyan);
+  font-family: var(--sf-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.09em;
+}
+
+/* Primary `?` Shortcuts button */
+.sf-shortcuts-trigger {
+  min-height: 36px;
+  min-width: 36px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--sf-border);
+  background: var(--sf-bg);
+  color: var(--sf-cyan);
+  font-family: var(--sf-font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  backdrop-filter: var(--sf-blur);
+  -webkit-backdrop-filter: var(--sf-blur);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.36);
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.sf-shortcuts-trigger:hover {
+  border-color: var(--sf-cyan);
+  background: rgba(16, 36, 54, 0.92);
+}
+
+/* Single floating BUILD [V] launcher docked cleanly under top-left (never mid-screen!) */
+.creative-ui:not(.creative-ui-active) {
+  pointer-events: none;
+  z-index: 42;
+}
+
+.creative-build-launcher {
+  position: fixed !important;
+  top: calc(max(14px, env(safe-area-inset-top)) + 44px) !important;
+  left: max(14px, env(safe-area-inset-left)) !important;
+  transform: none !important;
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 8px !important;
+  min-height: 34px !important;
+  padding: 0 12px !important;
+  border-radius: 8px !important;
+  background: rgba(10, 22, 22, 0.80) !important;
+  border: 1px solid rgba(92, 230, 176, 0.42) !important;
+  color: var(--sf-mint) !important;
+  backdrop-filter: var(--sf-blur) !important;
+  -webkit-backdrop-filter: var(--sf-blur) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35) !important;
+  pointer-events: auto !important;
+  z-index: 42 !important;
+}
+
+.creative-build-launcher:hover {
+  border-color: var(--sf-mint) !important;
+  background: rgba(14, 38, 34, 0.92) !important;
+}
+
+.creative-launcher-kicker {
+  display: none !important;
+}
+
+.creative-launcher-title {
+  font-family: var(--sf-font-ui) !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.08em !important;
+  color: var(--sf-mint) !important;
+}
+
+.creative-launcher-title kbd {
+  background: rgba(92, 230, 176, 0.16) !important;
+  border: 1px solid rgba(92, 230, 176, 0.45) !important;
+  color: var(--sf-mint) !important;
+  border-radius: 4px !important;
+  padding: 1px 5px !important;
+  font-family: var(--sf-font-mono) !important;
+  font-size: 10px !important;
+  margin-left: 4px !important;
+}
+
+/* Hide build launcher completely during active flight */
+body[data-control-mode="starship"] .creative-build-launcher {
+  display: none !important;
+}
+
+/* Dropdowns: crisp obsidian cards, guaranteed above HUD pods */
+.spx-dropdown {
+  position: relative;
+}
+
+.spx-dropdown:has(.open) {
+  z-index: 80;
+}
+
+.spx-dropdown-menu {
+  background: var(--sf-bg-strong);
+  border: 1px solid var(--sf-border-strong);
+  border-radius: var(--sf-radius);
+  backdrop-filter: var(--sf-blur);
+  -webkit-backdrop-filter: var(--sf-blur);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.62);
+  padding: 6px;
+}
+
+.spx-dropdown-menu .dropdown-item {
+  font-family: var(--sf-font-ui);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  border-radius: 6px;
+  color: var(--sf-text);
+  padding: 8px 10px;
+}
+
+.spx-dropdown-menu .dropdown-item:hover {
+  background: rgba(108, 229, 255, 0.14);
+  color: #fff;
+}
+
+.spx-dropdown-menu .dropdown-item.active {
+  background: rgba(108, 229, 255, 0.22);
+  color: var(--sf-cyan);
+}
+
+/* Slim, translucent bottom broadcast telemetry bar */
+.spx-broadcast-bar {
+  background: linear-gradient(180deg, rgba(8, 13, 21, 0.66), rgba(6, 10, 17, 0.88));
+  border-top: 1px solid var(--sf-border);
+  backdrop-filter: var(--sf-blur);
+  -webkit-backdrop-filter: var(--sf-blur);
+  font-family: var(--sf-font-ui);
+}
+
+#flight-hud .spx-broadcast-bar {
+  height: 118px;
+  padding-right: 224px;
+}
+
+.spx-speed-big,
+.spx-alt-big,
+.spx-clock-digits {
+  font-family: var(--sf-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Clean Attitude Director docked strictly in bottom-right corner without overlap */
+#flight-hud .flight-attitude-gauge {
+  right: max(12px, env(safe-area-inset-right));
+  bottom: 8px;
+  width: 196px;
+  background: var(--sf-bg-strong);
+  border: 1px solid var(--sf-border);
+  border-radius: var(--sf-radius);
+  backdrop-filter: var(--sf-blur);
+  -webkit-backdrop-filter: var(--sf-blur);
+  z-index: 45;
+}
+
+/* Minimap docked cleanly above the right end of bottom bar */
+#minimap {
+  right: max(16px, env(safe-area-inset-right));
+  bottom: 122px;
+  border: 1px solid var(--sf-border-strong);
+  border-radius: 10px;
+  background: rgba(6, 10, 17, 0.82);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  z-index: 30;
+}
+
+/* Ensure transient top-center status pills never stack on top of each other */
+.spx-trajectory-prompt {
+  top: calc(max(14px, env(safe-area-inset-top)) + 48px);
+  z-index: 35;
+}
+
+.flight-ops-bar {
+  top: calc(max(14px, env(safe-area-inset-top)) + 48px);
+  z-index: 36;
+  background: var(--sf-bg-strong);
+  border: 1px solid var(--sf-border);
+  border-radius: 999px;
+  backdrop-filter: var(--sf-blur);
+  -webkit-backdrop-filter: var(--sf-blur);
+}
+
+.flight-action-prompt {
+  top: auto;
+  bottom: 132px;
+  z-index: 36;
+}
+
+.flight-score-card {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 70;
+  background: var(--sf-bg-strong);
+  border: 1px solid var(--sf-border-strong);
+  border-radius: 14px;
+  backdrop-filter: var(--sf-blur);
+  -webkit-backdrop-filter: var(--sf-blur);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.72);
+}
+
+/* ============================================================================
+   KEYBOARD SHORTCUTS & QUICK SETTINGS MODAL (`?` key)
+   ============================================================================ */
+.sf-shortcuts-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(3, 6, 12, 0.68);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 120;
+  animation: sfFadeIn 140ms ease-out;
+}
+
+@keyframes sfFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.sf-shortcuts-modal {
+  width: min(760px, calc(100vw - 28px));
+  max-height: min(86dvh, 720px);
+  display: flex;
+  flex-direction: column;
+  background: var(--sf-bg-strong);
+  border: 1px solid var(--sf-border-strong);
+  border-radius: 14px;
+  box-shadow: 0 32px 90px rgba(0, 0, 0, 0.75);
+  color: var(--sf-text);
+  overflow: hidden;
+}
+
+.sf-shortcuts-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--sf-border);
+  background: linear-gradient(90deg, rgba(108, 229, 255, 0.09), transparent);
+}
+
+.sf-shortcuts-header h2 {
+  margin: 0;
+  font-family: var(--sf-font-ui);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--sf-cyan);
+}
+
+.sf-shortcuts-header p {
+  margin: 3px 0 0;
+  font-size: 11px;
+  color: var(--sf-muted);
+}
+
+.sf-close-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid var(--sf-border);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--sf-text);
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.sf-close-btn:hover {
+  border-color: var(--sf-cyan);
+  color: var(--sf-cyan);
+}
+
+.sf-shortcuts-grid {
+  padding: 18px 20px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  overflow-y: auto;
+}
+
+.sf-shortcut-group {
+  background: rgba(14, 22, 34, 0.65);
+  border: 1px solid rgba(150, 200, 232, 0.14);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.sf-shortcut-group h3 {
+  margin: 0 0 10px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--sf-amber);
+}
+
+.sf-shortcut-group.build h3 {
+  color: var(--sf-mint);
+}
+
+.sf-shortcut-group.ui h3 {
+  color: var(--sf-cyan);
+}
+
+.sf-shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 0;
+  font-size: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.sf-shortcut-row:last-child {
+  border-bottom: none;
+}
+
+.sf-shortcut-row span {
+  color: var(--sf-muted);
+}
+
+.sf-shortcut-row kbd {
+  font-family: var(--sf-font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--sf-text);
+  background: rgba(108, 229, 255, 0.10);
+  border: 1px solid rgba(108, 229, 255, 0.30);
+  border-radius: 5px;
+  padding: 2px 7px;
+  white-space: nowrap;
+}
+
+/* Modal z-index guarantees strict mutual exclusion */
+.modal-backdrop {
+  z-index: 110;
+}
+
+/* Hide normal game HUD cleanly while Creative Build is active */
+body.creative-build-active #hud-layer,
+body.creative-build-active #flight-hud,
+body.creative-build-active #mobile-controls {
+  display: none !important;
+}
+
+/* Responsive mobile / narrow screens: zero overlap */
+@media (max-width: 768px) {
+  .spx-top-bar {
+    top: max(8px, env(safe-area-inset-top));
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    gap: 6px;
+  }
+
+  .spx-pill-btn,
+  .spx-badge,
+  .sf-shortcuts-trigger {
+    min-height: 36px;
+    padding: 0 9px;
+    font-size: 10px;
+  }
+
+  .creative-build-launcher {
+    top: calc(max(8px, env(safe-area-inset-top)) + 44px) !important;
+    left: max(8px, env(safe-area-inset-left)) !important;
+  }
+
+  .sf-shortcuts-grid {
+    grid-template-columns: 1fr;
+    padding: 14px;
+  }
+
+  #flight-hud .spx-broadcast-bar {
+    height: auto;
+    padding-right: 12px;
+  }
+
+  #minimap {
+    top: calc(max(8px, env(safe-area-inset-top)) + 86px);
+    bottom: auto;
+    right: max(8px, env(safe-area-inset-right));
+    width: 112px;
+    height: 112px;
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .creative-build-launcher {
+    top: calc(max(8px, env(safe-area-inset-top)) + 42px) !important;
+    left: max(8px, env(safe-area-inset-left)) !important;
+  }
+}

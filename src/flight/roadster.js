@@ -389,24 +389,38 @@ export class FlyingRoadster {
     const targetPitch = THREE.MathUtils.clamp((this.speed / maxSpeed) * -0.15 + (targetVy * 0.02), -0.3, 0.3);
     this.pitch = THREE.MathUtils.lerp(this.pitch, targetPitch, dt * 5.0);
 
-    // Apply movement
+    // Apply 3D movement with distance-based substepping so the Roadster cannot tunnel through walls or roofs
     const sinY = Math.sin(this.yaw);
     const cosY = Math.cos(this.yaw);
-    this.group.position.x += sinY * this.speed * dt;
-    this.group.position.z += cosY * this.speed * dt;
-    this.group.position.y += this.verticalSpeed * dt;
+    const totalMove = Math.hypot(sinY * this.speed, this.verticalSpeed, cosY * this.speed) * dt;
+    const substeps = Math.max(1, Math.ceil(totalMove / 0.45));
+    const subDt = dt / substeps;
 
-    // Solid obstacle collisions
-    if (resolveCollisions) {
-      resolveCollisions(this.group.position, 1.8, this.group.position.y);
-    }
+    for (let s = 0; s < substeps; s++) {
+      const prevY = this.group.position.y;
+      this.group.position.x += sinY * this.speed * subDt;
+      this.group.position.z += cosY * this.speed * subDt;
+      this.group.position.y += this.verticalSpeed * subDt;
 
-    // Floor terrain constraint
-    if (getSurfaceHeight) {
-      const groundY = getSurfaceHeight(this.group.position.x, this.group.position.z);
-      if (this.group.position.y < groundY + 1.2) {
-        this.group.position.y = groundY + 1.2;
-        if (this.verticalSpeed < 0) this.verticalSpeed = 0;
+      // Solid obstacle collisions
+      if (resolveCollisions) {
+        const hit = resolveCollisions(this.group.position, 1.8, this.group.position.y, 1.35, prevY);
+        if (hit) {
+          const vn = sinY * hit.nx + cosY * hit.nz;
+          if (vn * this.speed < 0) {
+            this.speed *= Math.max(0, 1 - Math.abs(vn));
+            if (Math.abs(this.speed) < 0.2) this.speed = 0;
+          }
+        }
+      }
+
+      // Floor terrain constraint
+      if (getSurfaceHeight) {
+        const groundY = getSurfaceHeight(this.group.position.x, this.group.position.z, prevY, 2.0);
+        if (this.group.position.y < groundY + 1.2) {
+          this.group.position.y = groundY + 1.2;
+          if (this.verticalSpeed < 0) this.verticalSpeed = 0;
+        }
       }
     }
 

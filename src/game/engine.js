@@ -193,8 +193,9 @@ export class MarsGameEngine {
     this.scene.add(this.roverModel.group);
     this.physics = new MarsRoverPhysics(this.roverModel);
     this.obstacles = new StarbaseObstacleSystem(new THREE.Vector2(1400, 1150));
+    this.physics.setSurface((x, z, feetY = Infinity, maxStepUp = 1.5) => this.getSurfaceHeight(x, z, feetY, maxStepUp), null);
     this.physics.collider = {
-      resolve: (pos, radius, feetY) => this.resolveWorldCollisions(pos, radius, feetY)
+      resolve: (pos, radius, feetY) => this.resolveWorldCollisions(pos, radius, feetY, 1.8)
     };
 
     this.astronaut = new AstronautAvatar();
@@ -820,8 +821,7 @@ export class MarsGameEngine {
     this.atmosphere.setPlanet(planetId);
     if (planetId === 'mars' || planetId === 'moon') this.terrain.setPlanet(planetId);
     this.physics.gravity = PLANET_PROFILES[planetId].gravity;
-    const surfaceHeight = isEarth || planetId === 'moon' || planetId === 'miller'
-      ? (x, z) => this.getSurfaceHeight(x, z) : getMarsHeight;
+    const surfaceHeight = (x, z, feetY = Infinity, maxStepUp = 1.5) => this.getSurfaceHeight(x, z, feetY, maxStepUp);
     this.physics.setSurface(surfaceHeight, planetId === 'moon' ? getMoonNormal : null);
     this.cameraController.surfaceHeight = surfaceHeight;
     this.journey.setPlanet(planetId);
@@ -931,7 +931,9 @@ export class MarsGameEngine {
     const side = this.mode === 'rover' ? 5.2 : 3.3;
     const wx = position.x + Math.cos(yaw) * side + Math.sin(yaw) * 1.6;
     const wz = position.z - Math.sin(yaw) * side + Math.cos(yaw) * 1.6;
-    this.walker.position.set(wx, this.getSurfaceHeight(wx, wz), wz);
+    this.walker.position.set(wx, this.getSurfaceHeight(wx, wz, position.y, 1.5), wz);
+    this.resolveWorldCollisions(this.walker.position, 0.45, this.walker.position.y, 1.8);
+    this.walker.position.y = this.getSurfaceHeight(this.walker.position.x, this.walker.position.z, this.walker.position.y, 1.5);
     this.walker.yaw = yaw;
     this.walker.speed = 0;
     this.activeCar = null;
@@ -1005,7 +1007,11 @@ export class MarsGameEngine {
 
   setMode(targetMode) {
     if (this.mode === targetMode) return;
+    if (targetMode === 'starship' && this.creativeBuild?.active) {
+      this.creativeBuild.exit();
+    }
     this.mode = targetMode;
+    this.creativeBuild?.notify();
     document.body.dataset.controlMode = targetMode;
     this.input.clearTouchFlightInput?.();
     this.timeScales = targetMode === 'starship' ? this.flightTimeScales : this.groundTimeScales;
@@ -1251,65 +1257,97 @@ export class MarsGameEngine {
     this.renderer.domElement.addEventListener('pointerup', this.onCanvasPointerUp);
   }
 
-  getSurfaceHeight(x, z) {
+  getSurfaceHeight(x, z, currentFeetY = Infinity, maxStepUp = 1.5) {
+    let base = 0;
     if (this.missionPhysics.planetId === 'earth') {
-      const ground = this.missionPhysics.padGroundY + earthSurfaceHeight(
-        x-this.missionPhysics.padCoords.x, z-this.missionPhysics.padCoords.y);
-      return this.obstacles.supportHeight(x,z,ground);
+      base = this.missionPhysics.padGroundY + earthSurfaceHeight(
+        x - this.missionPhysics.padCoords.x, z - this.missionPhysics.padCoords.y);
+      base = this.obstacles.supportHeight(x, z, base);
+    } else if (this.missionPhysics.planetId === 'miller') {
+      base = getMillerHeight(x, z, this.missionPhysics.localSurfaceTime);
+    } else {
+      base = this.obstacles.supportHeight(x, z, this.missionPhysics.planetId === 'moon'
+        ? getMoonHeight(x, z) : getMarsHeight(x, z));
     }
-    if (this.missionPhysics.planetId === 'miller') return getMillerHeight(x,z,this.missionPhysics.localSurfaceTime);
-    return this.obstacles.supportHeight(x,z,this.missionPhysics.planetId === 'moon'
-      ? getMoonHeight(x,z) : getMarsHeight(x,z));
+    if (this.creativeBuild?.supportHeight) {
+      base = this.creativeBuild.supportHeight(x, z, base, currentFeetY, maxStepUp);
+    }
+    return base;
   }
 
-  resolveWorldCollisions(position, radius = 1.0, feetY = 0) {
+  resolveWorldCollisions(position, radius = 1.0, feetY = 0, bodyHeight = 1.8, prevY = undefined) {
     let result = null;
-    // 1. Starbase structural obstacles (launch tower, OLM, catch towers, factory, tanks, pedestal, erector)
-    if (this.obstacles && this.missionPhysics.planetId !== 'miller') {
-      const hit = this.obstacles.resolve(position, radius, feetY-this.missionPhysics.padGroundY, 1.8);
-      if (hit) result = hit;
-    }
-    if (this.missionPhysics?.yardControl) {
-      for (const kind of ['ship','booster']) {
-        const crawler=this.starship.crawlers[kind];
-        if (!crawler?.group.visible) continue;
-        const load=kind === 'ship' ? this.missionPhysics.position : this.missionPhysics.boosterPosition;
-        const top=load.y+(kind === 'ship' ? 50 : 70);
-        if (feetY>top || feetY+1.8<load.y-4.7) continue;
-        const solidRadius=feetY<load.y ? 10 : 4.8;
-        const dx=position.x-load.x,dz=position.z-load.z,distance=Math.hypot(dx,dz);
-        if(distance<solidRadius+radius) {
-          const nx=distance>1e-5?dx/distance:1,nz=distance>1e-5?dz/distance:0;
-          const pen=solidRadius+radius-distance;
-          position.x+=nx*pen;position.z+=nz*pen;
-          result={hit:true,nx,nz,pen,material:'metal'};
+    const isFlying = prevY !== undefined;
+    for (let iter = 0; iter < 3; iter++) {
+      let iterHit = false;
+      // 1. Starbase structural obstacles (launch tower, OLM, catch towers, factory, tanks, pedestal, erector)
+      if (this.obstacles && this.missionPhysics.planetId !== 'miller') {
+        const hit = this.obstacles.resolve(position, radius, feetY - this.missionPhysics.padGroundY, bodyHeight);
+        if (hit) { result = hit; iterHit = true; }
+        if (isFlying && this.obstacles.resolveVertical) {
+          const localPos = { x: position.x, y: position.y - this.missionPhysics.padGroundY, z: position.z };
+          if (this.obstacles.resolveVertical(localPos, prevY - this.missionPhysics.padGroundY, radius, bodyHeight)) {
+            position.y = localPos.y + this.missionPhysics.padGroundY;
+            iterHit = true;
+          }
         }
       }
-    }
-    // 2. Martian boulders, rock outcrops, and monuments
-    if (this.missionPhysics?.planetId === 'mars' && this.scatter?.resolve) {
-      const hit = this.scatter.resolve(position, radius, feetY);
-      if (hit) {
-        if (!result || hit.pen > result.pen) result = hit;
-      }
-    }
-    // 3. Earth forest tree trunks
-    if (this.missionPhysics?.planetId === 'earth' && this.journey?.earthTreeObstacles) {
-      for (const t of this.journey.earthTreeObstacles) {
-        const dx = position.x - t.x;
-        const dz = position.z - t.z;
-        const distSq = dx * dx + dz * dz;
-        const minSafe = radius + t.radius;
-        if (distSq < minSafe * minSafe) {
-          const dist = Math.sqrt(distSq) || 0.001;
-          const pen = minSafe - dist;
-          const nx = dx / dist;
-          const nz = dz / dist;
-          position.x += nx * pen;
-          position.z += nz * pen;
-          result = { hit: true, nx, nz, pen };
+      if (this.missionPhysics?.yardControl) {
+        for (const kind of ['ship', 'booster']) {
+          const crawler = this.starship.crawlers[kind];
+          if (!crawler?.group.visible) continue;
+          const load = kind === 'ship' ? this.missionPhysics.position : this.missionPhysics.boosterPosition;
+          const top = load.y + (kind === 'ship' ? 50 : 70);
+          if (feetY > top || feetY + bodyHeight < load.y - 4.7) continue;
+          const solidRadius = feetY < load.y ? 10 : 4.8;
+          const dx = position.x - load.x, dz = position.z - load.z, distance = Math.hypot(dx, dz);
+          if (distance < solidRadius + radius) {
+            const nx = distance > 1e-5 ? dx / distance : 1, nz = distance > 1e-5 ? dz / distance : 0;
+            const pen = solidRadius + radius - distance;
+            position.x += nx * pen; position.z += nz * pen;
+            result = { hit: true, nx, nz, pen, material: 'metal' };
+            iterHit = true;
+          }
         }
       }
+      // 2. Player-placed Creative Build blocks & prefabs
+      if (this.creativeBuild?.resolve) {
+        const hit = this.creativeBuild.resolve(position, radius, feetY, bodyHeight);
+        if (hit) { result = hit; iterHit = true; }
+        if (isFlying && this.creativeBuild.resolveVertical) {
+          if (this.creativeBuild.resolveVertical(position, prevY, radius, bodyHeight)) {
+            iterHit = true;
+          }
+        }
+      }
+      // 3. Martian boulders, rock outcrops, and monuments (now mutates position in place)
+      if (this.missionPhysics?.planetId === 'mars' && this.scatter?.resolve) {
+        const hit = this.scatter.resolve(position, radius, feetY);
+        if (hit) {
+          if (!result || hit.pen > result.pen) result = hit;
+          iterHit = true;
+        }
+      }
+      // 4. Earth forest tree trunks
+      if (this.missionPhysics?.planetId === 'earth' && this.journey?.earthTreeObstacles) {
+        for (const t of this.journey.earthTreeObstacles) {
+          const dx = position.x - t.x;
+          const dz = position.z - t.z;
+          const distSq = dx * dx + dz * dz;
+          const minSafe = radius + t.radius;
+          if (distSq < minSafe * minSafe) {
+            const dist = Math.sqrt(distSq) || 0.001;
+            const pen = minSafe - dist;
+            const nx = dx / dist;
+            const nz = dz / dist;
+            position.x += nx * pen;
+            position.z += nz * pen;
+            result = { hit: true, nx, nz, pen, material: 'wood' };
+            iterHit = true;
+          }
+        }
+      }
+      if (!iterHit) break;
     }
     return result;
   }
@@ -1337,15 +1375,21 @@ export class MarsGameEngine {
     this.walker.position.x += moveX;
     this.walker.position.z += moveZ;
 
-    // Solid obstacle collision resolution for astronaut on foot (cannot walk through towers, walls, or tanks)
-    const walkHit = this.resolveWorldCollisions(this.walker.position, 0.45, this.walker.position.y);
-    if (walkHit && Math.abs(this.walker.speed) > 1.5) {
-      if (!this.audio.initialized) this.audio.init();
-      this.audio.ensureRunning();
-      this.audio.playCollisionSound(walkHit.material || 'metal', 0.35);
+    // Solid obstacle collision resolution for astronaut on foot (cannot walk through towers, walls, tanks, rocks, or blocks)
+    const walkHit = this.resolveWorldCollisions(this.walker.position, 0.45, this.walker.position.y, 1.8);
+    if (walkHit) {
+      const vn = sinY * walkHit.nx + cosY * walkHit.nz;
+      if (vn * this.walker.speed < 0) {
+        if (Math.abs(this.walker.speed) > 1.5) {
+          if (!this.audio.initialized) this.audio.init();
+          this.audio.ensureRunning();
+          this.audio.playCollisionSound(walkHit.material || 'metal', 0.35);
+        }
+        this.walker.speed = 0;
+      }
     }
 
-    const groundY = this.getSurfaceHeight(this.walker.position.x, this.walker.position.z);
+    const groundY = this.getSurfaceHeight(this.walker.position.x, this.walker.position.z, this.walker.position.y, 1.35);
     this.walker.position.y = groundY;
 
     this.walker.velocity.set(sinY * this.walker.speed, 0, cosY * this.walker.speed);
@@ -1563,7 +1607,7 @@ export class MarsGameEngine {
 
     if (this.input.consumeSinglePress('cameraToggle') && this.mode === 'rover') {
       this.cameraController.nextMode();
-      this.hud.syncCameraTab(this.cameraController.mode);
+      this.hud.syncCameraTab(this.cameraController.getRoverMode());
     }
 
     if (this.input.consumeSinglePress('toggleLights')) {

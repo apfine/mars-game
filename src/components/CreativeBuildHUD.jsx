@@ -15,21 +15,21 @@ export default function CreativeBuildHUD({ engine }) {
   if (!build || !snapshot) return null;
 
   const {
-    active, locked, mobile, planetName, page, pages, items, selectedIndex, selected,
+    active, available = true, locked, mobile, planetName, page, pages, items, selectedIndex, selected,
     rotation, valid, status, counts, storageWarning, controls
   } = snapshot;
 
   if (!active) {
+    if (!available) return null;
     return (
       <div className="creative-ui">
         <button
           type="button"
           className="creative-build-launcher"
           onClick={() => build.enter()}
-          title="Enter the unlimited creative sandbox (V)"
+          title="Enter building mode (V) — ground only"
         >
-          <span className="creative-launcher-kicker">UNLIMITED SANDBOX</span>
-          <span className="creative-launcher-title">CREATIVE BUILD <kbd>V</kbd></span>
+          <span className="creative-launcher-title">BUILD <kbd>V</kbd></span>
         </button>
       </div>
     );

@@ -1,5 +1,5 @@
 import './globals.css';
-import './intel.css';
+import './scifi-hud.css';
 import './creative.css';
 
 export const metadata = {

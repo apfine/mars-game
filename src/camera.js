@@ -57,6 +57,46 @@ export class MarsCameraController {
     this.camera.fov = this.baseFov;
 
     this.shakeIntensity = 0;
+    this.shakeTime = 0;
+    this._flightSmoothPos = new THREE.Vector3();
+    this._flightSmoothLook = new THREE.Vector3();
+    this._flightSmoothReady = false;
+  }
+
+  _damp(a, b, lambda, dt) {
+    return THREE.MathUtils.lerp(a, b, 1 - Math.exp(-lambda * Math.max(0, dt)));
+  }
+
+  _dampVec3(out, target, lambda, dt) {
+    const f = 1 - Math.exp(-lambda * Math.max(0, dt));
+    out.lerp(target, f);
+    return out;
+  }
+
+  // Smooth multi-frequency harmonic trauma shake (replaces harsh white-noise jitter)
+  _harmonicShake(amount, time) {
+    const t = time * 14.0;
+    const s = amount * amount;
+    return {
+      x: (Math.sin(t * 1.13) * 0.55 + Math.sin(t * 2.71 + 1.4) * 0.30 + Math.cos(t * 4.37) * 0.15) * s,
+      y: (Math.cos(t * 1.37 + 0.8) * 0.55 + Math.sin(t * 2.39 + 2.1) * 0.30 + Math.sin(t * 5.03) * 0.15) * s,
+      z: (Math.sin(t * 0.97 + 2.3) * 0.55 + Math.cos(t * 2.93 + 0.5) * 0.30 + Math.sin(t * 3.89) * 0.15) * s
+    };
+  }
+
+  // 3-point terrain probe along camera arm so intervening hills never clip the view
+  _probeArmGround(target, camPos, minClearance) {
+    for (const frac of [0.4, 0.7, 1.0]) {
+      const px = THREE.MathUtils.lerp(target.x, camPos.x, frac);
+      const pz = THREE.MathUtils.lerp(target.z, camPos.z, frac);
+      const ground = this.surfaceHeight(px, pz) + minClearance;
+      if (frac === 1.0) {
+        if (camPos.y < ground) camPos.y = ground;
+      } else {
+        const lineY = THREE.MathUtils.lerp(target.y, camPos.y, frac);
+        if (lineY < ground) camPos.y += (ground - lineY) / frac;
+      }
+    }
   }
 
   initPointerDrag() {
@@ -213,8 +253,11 @@ export class MarsCameraController {
   updateWalking(dt, walker) {
     if (dt <= 0) return;
     this.activeSimMode = 'walking';
+    this.shakeTime += dt;
 
-    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 62.0, Math.min(1.0, dt * 8.0));
+    const walkSpeed = Math.abs(walker.speed || 0);
+    const targetFov = 62.0 + Math.min(7.0, walkSpeed * 0.75);
+    this.camera.fov = this._damp(this.camera.fov, this.zoomFov(targetFov), 10.0, dt);
     this.camera.updateProjectionMatrix();
 
     const totalYaw = walker.yaw + this.gimbalYaw;
@@ -222,8 +265,6 @@ export class MarsCameraController {
     const lookPitch = THREE.MathUtils.clamp(this.gimbalPitch, -0.9, 0.9);
     const distance = 5.4 * this.zoomFactor;
 
-    // Position the camera on a sphere behind the suit. The camera sits slightly
-    // over the shoulder so the boots and terrain are both visible.
     const horizontal = Math.cos(orbitPitch) * distance;
     const rightX = Math.cos(totalYaw);
     const rightZ = -Math.sin(totalYaw);
@@ -231,26 +272,29 @@ export class MarsCameraController {
     const desiredY = walker.position.y + 1.62 + Math.sin(orbitPitch) * distance;
     const desiredZ = walker.position.z - Math.cos(totalYaw) * horizontal + rightZ * 0.55;
 
-    // Never allow the third-person camera to clip through the terrain.
-    const camGround = this.surfaceHeight(desiredX, desiredZ);
-    const clampedY = Math.max(desiredY, camGround + 0.65);
-    this._walkTarget.set(desiredX, clampedY, desiredZ);
+    this._walkTarget.set(desiredX, desiredY, desiredZ);
+    this._probeArmGround(walker.position, this._walkTarget, 0.72);
 
-    const snap = this.camera.position.distanceToSquared(this._walkTarget) > 900;
-    const follow = snap ? 1.0 : Math.min(1.0, dt * 9.0);
-    this.currentPos.set(
-      THREE.MathUtils.lerp(this.camera.position.x, desiredX, follow),
-      THREE.MathUtils.lerp(this.camera.position.y, clampedY, follow),
-      THREE.MathUtils.lerp(this.camera.position.z, desiredZ, follow)
-    );
+    const snap = this.currentPos.distanceToSquared(this._walkTarget) > 900 || !this.initialized;
+    if (snap) {
+      this.currentPos.copy(this._walkTarget);
+      this.initialized = true;
+    } else {
+      this._dampVec3(this.currentPos, this._walkTarget, 11.0, dt);
+    }
 
-    // Aim ahead of the astronaut, with the gimbal pitch steering the view.
     const cosP = Math.cos(lookPitch);
-    this.currentLook.set(
+    this.targetLook.set(
       walker.position.x + Math.sin(totalYaw) * cosP * 9.0,
       walker.position.y + 1.45 + Math.sin(lookPitch) * 9.0,
       walker.position.z + Math.cos(totalYaw) * cosP * 9.0
     );
+    if (snap) this.currentLook.copy(this.targetLook);
+    else this._dampVec3(this.currentLook, this.targetLook, 15.0, dt);
+
+    // Final post-damping ground clamp
+    const camGround = this.surfaceHeight(this.currentPos.x, this.currentPos.z);
+    if (this.currentPos.y < camGround + 0.65) this.currentPos.y = camGround + 0.65;
 
     this.camera.up.set(0, 1, 0);
     this.camera.position.copy(this.currentPos);
@@ -260,25 +304,44 @@ export class MarsCameraController {
   updateRoadster(dt, roadster) {
     if (dt <= 0 || !roadster?.group) return;
     this.activeSimMode = 'roadster';
-    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 65, Math.min(1, dt * 8));
-    this.camera.updateProjectionMatrix();
+    this.shakeTime += dt;
     const rPos = roadster.group.position;
     const rYaw = roadster.yaw || 0;
+    const speedRatio = Math.min(1.0, Math.abs(roadster.speed || 0) / 67.0);
+    const targetFov = 64.0 + speedRatio * 14.0;
+    this.camera.fov = this._damp(this.camera.fov, this.zoomFov(targetFov), 9.0, dt);
+    this.camera.updateProjectionMatrix();
+
     const totalYaw = rYaw + this.gimbalYaw;
-    const chaseDist = 8.5 * this.zoomFactor;
-    const chaseHeight = 2.8 * this.zoomFactor;
+    const chaseDist = (7.4 + speedRatio * 1.4) * this.zoomFactor;
+    const chaseHeight = (2.35 + speedRatio * 0.35) * this.zoomFactor;
 
     this.targetPos.set(
       rPos.x - Math.sin(totalYaw) * chaseDist,
       rPos.y + chaseHeight - Math.sin(this.gimbalPitch) * 2.5,
       rPos.z - Math.cos(totalYaw) * chaseDist
     );
-    this.currentPos.lerp(this.targetPos, Math.min(1.0, dt * 8.0));
-    this.currentLook.set(
-      rPos.x + Math.sin(totalYaw) * 12.0,
-      rPos.y + 1.2 + Math.sin(this.gimbalPitch) * 6.0,
-      rPos.z + Math.cos(totalYaw) * 12.0
+    this._probeArmGround(rPos, this.targetPos, 0.95);
+
+    if (!this.initialized || this.currentPos.distanceToSquared(this.targetPos) > 1600) {
+      this.currentPos.copy(this.targetPos);
+      this.initialized = true;
+    } else {
+      this._dampVec3(this.currentPos, this.targetPos, 10.5, dt);
+    }
+
+    const lookAhead = 10.0 + speedRatio * 8.0;
+    this.targetLook.set(
+      rPos.x + Math.sin(totalYaw) * lookAhead,
+      rPos.y + 1.05 + Math.sin(this.gimbalPitch) * 5.0,
+      rPos.z + Math.cos(totalYaw) * lookAhead
     );
+    this._dampVec3(this.currentLook, this.targetLook, 14.0, dt);
+
+    // Guarantee roadster camera never clips below terrain
+    const camGround = this.surfaceHeight(this.currentPos.x, this.currentPos.z);
+    if (this.currentPos.y < camGround + 0.9) this.currentPos.y = camGround + 0.9;
+
     this.camera.up.set(0, 1, 0);
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentLook);
@@ -287,6 +350,7 @@ export class MarsCameraController {
   update(dt, physics) {
     if (dt <= 0) return;
     this.activeSimMode = 'rover';
+    this.shakeTime += dt;
     this.camera.up.set(0, 1, 0);
 
     const roverPos = physics.position;
@@ -295,9 +359,9 @@ export class MarsCameraController {
     const speedRatio = Math.min(1.0, physics.speedKmh / 140.0);
     const nitroFactor = physics.isNitroActive ? 1.0 : 0.0;
 
-    // Dynamic FOV widening during high speed & nitro
+    // Dynamic FOV widening during high speed & nitro (lambda=14 converges cleanly on resetView)
     const targetFov = this.baseFov + speedRatio * 14 + nitroFactor * 10;
-    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, mode === 'COCKPIT' ? this.zoomFov(targetFov) : targetFov, Math.min(1.0, dt * 6.0));
+    this.camera.fov = this._damp(this.camera.fov, mode === 'COCKPIT' ? this.zoomFov(targetFov) : targetFov, 14.0, dt);
     this.camera.updateProjectionMatrix();
 
     if (!this.initialized) {
@@ -308,7 +372,7 @@ export class MarsCameraController {
     let angleDiff = physics.yaw - this.cameraYaw;
     while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
     while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
-    this.cameraYaw += angleDiff * Math.min(1.0, dt * 6.0);
+    this.cameraYaw += angleDiff * (1 - Math.exp(-7.5 * dt));
 
     // Full 360-degree gimbal yaw & pitch applied to all Rover camera modes
     const viewYaw = this.cameraYaw + this.gimbalYaw;
@@ -317,19 +381,21 @@ export class MarsCameraController {
     const sinY = Math.sin(viewYaw);
 
     if (mode === 'CHASE') {
-      const dist = (8.8 + speedRatio * 2.0) * this.zoomFactor * Math.cos(viewPitch * 0.65);
-      const heightAbove = 3.6 * this.zoomFactor - Math.sin(viewPitch) * 6.5;
+      const dist = (8.8 + speedRatio * 2.2) * this.zoomFactor * Math.cos(viewPitch * 0.65);
+      const heightAbove = 3.5 * this.zoomFactor - Math.sin(viewPitch) * 6.5;
 
       this.targetPos.set(
         roverPos.x - sinY * dist,
         roverPos.y + Math.max(1.2, heightAbove),
         roverPos.z - cosY * dist
       );
+      this._probeArmGround(roverPos, this.targetPos, 1.05);
 
+      const lookLead = 2.5 + speedRatio * 3.5;
       this.targetLook.set(
-        roverPos.x + sinY * 2.5,
+        roverPos.x + sinY * lookLead,
         roverPos.y + 1.0 + Math.sin(viewPitch) * 1.5,
-        roverPos.z + cosY * 2.5
+        roverPos.z + cosY * lookLead
       );
 
       if (!this.initialized) {
@@ -337,12 +403,11 @@ export class MarsCameraController {
         this.currentLook.copy(this.targetLook);
         this.initialized = true;
       } else {
-        this.currentPos.lerp(this.targetPos, Math.min(1.0, dt * 10.0));
-        this.currentLook.lerp(this.targetLook, Math.min(1.0, dt * 12.0));
+        this._dampVec3(this.currentPos, this.targetPos, 12.0, dt);
+        this._dampVec3(this.currentLook, this.targetLook, 15.0, dt);
       }
 
     } else if (mode === 'COCKPIT') {
-      // Rover cabin visor with 360° gimbal look-around
       const fSin = Math.sin(physics.yaw);
       const fCos = Math.cos(physics.yaw);
       this.targetPos.set(
@@ -361,7 +426,6 @@ export class MarsCameraController {
       this.currentLook.copy(this.targetLook);
 
     } else if (mode === 'ORBIT') {
-      // Full 360-degree spherical gimbal orbit around the Rover
       const rad = this.roverOrbitRadius * this.zoomFactor;
       const pitchAngle = THREE.MathUtils.clamp(0.32 - viewPitch, 0.05, 1.45);
       const horizRad = rad * Math.cos(pitchAngle);
@@ -370,37 +434,36 @@ export class MarsCameraController {
         roverPos.y + rad * Math.sin(pitchAngle),
         roverPos.z - cosY * horizRad
       );
+      this._probeArmGround(roverPos, this.targetPos, 1.05);
       this.targetLook.set(roverPos.x, roverPos.y + 1.0, roverPos.z);
 
-      this.currentPos.lerp(this.targetPos, Math.min(1.0, dt * 12.0));
-      this.currentLook.lerp(this.targetLook, Math.min(1.0, dt * 14.0));
+      this._dampVec3(this.currentPos, this.targetPos, 12.5, dt);
+      this._dampVec3(this.currentLook, this.targetLook, 15.0, dt);
     }
 
-    // Terrain collision clamp so camera never dips underground
-    const camGround = this.surfaceHeight(this.currentPos.x, this.currentPos.z);
-    if (this.currentPos.y < camGround + 1.05) {
-      this.currentPos.y = camGround + 1.05;
-    }
-
-    // Camera impact & nitro vibration shake
+    // Smooth harmonic trauma shake
     if (physics.isNitroActive) {
-      this.shakeIntensity = Math.max(this.shakeIntensity, 0.1);
+      this.shakeIntensity = Math.max(this.shakeIntensity, 0.14);
     }
 
+    let outX = this.currentPos.x;
+    let outY = this.currentPos.y;
+    let outZ = this.currentPos.z;
     if (this.shakeIntensity > 0.001) {
-      const sx = (Math.random() - 0.5) * this.shakeIntensity * 0.2;
-      const sy = (Math.random() - 0.5) * this.shakeIntensity * 0.2;
-      const sz = (Math.random() - 0.5) * this.shakeIntensity * 0.2;
-      this.camera.position.set(
-        this.currentPos.x + sx,
-        this.currentPos.y + sy,
-        this.currentPos.z + sz
-      );
-      this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 2.5);
-    } else {
-      this.camera.position.copy(this.currentPos);
+      const s = this._harmonicShake(this.shakeIntensity * 0.55, this.shakeTime);
+      outX += s.x;
+      outY += s.y;
+      outZ += s.z;
+      this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 2.2);
     }
 
+    // Post-damping, post-shake terrain collision clamp so camera NEVER dips underground
+    const camGround = this.surfaceHeight(outX, outZ);
+    if (outY < camGround + 1.05) {
+      outY = camGround + 1.05;
+    }
+
+    this.camera.position.set(outX, outY, outZ);
     this.camera.lookAt(this.currentLook);
   }
 
@@ -438,9 +501,15 @@ export class MarsCameraController {
         this.currentPos.z + lookDirZ * 150.0
       );
 
-      this.camera.fov = this.zoomFov(58);
+      this.camera.fov = this._damp(this.camera.fov, this.zoomFov(58), 14.0, dt);
       this.camera.updateProjectionMatrix();
-      this.camera.position.copy(this.currentPos);
+      this.shakeTime += dt;
+      let gx = this.currentPos.x, gy = this.currentPos.y, gz = this.currentPos.z;
+      if (physics.throttle > 0.1 && alt < 600) {
+        const rumble = this._harmonicShake(physics.throttle * 0.25 * (1 - alt / 600), this.shakeTime);
+        gx += rumble.x; gy += rumble.y; gz += rumble.z;
+      }
+      this.camera.position.set(gx, gy, gz);
       this.camera.lookAt(this.currentLook);
       return;
     }
@@ -463,9 +532,15 @@ export class MarsCameraController {
         this.currentPos.z + lookDirZ * 150.0
       );
 
-      this.camera.fov = this.zoomFov(66);
+      this.camera.fov = this._damp(this.camera.fov, this.zoomFov(66), 14.0, dt);
       this.camera.updateProjectionMatrix();
-      this.camera.position.copy(this.currentPos);
+      this.shakeTime += dt;
+      let tx = this.currentPos.x, ty = this.currentPos.y, tz = this.currentPos.z;
+      if (physics.throttle > 0.1 && alt < 500) {
+        const rumble = this._harmonicShake(physics.throttle * 0.2 * (1 - alt / 500), this.shakeTime);
+        tx += rumble.x; ty += rumble.y; tz += rumble.z;
+      }
+      this.camera.position.set(tx, ty, tz);
       this.camera.lookAt(this.currentLook);
       return;
     }
@@ -480,6 +555,20 @@ export class MarsCameraController {
       const oz = Math.cos(this.orbitPhi) * Math.cos(this.orbitTheta) * rad;
       this.currentPos.set(bPos.x + ox, bPos.y + 35.0 + oy, bPos.z + oz);
       this.currentLook.set(bPos.x, bPos.y + 35.0, bPos.z);
+
+      // Prevent camera from penetrating planet during booster return
+      if (physics.planetId && physics.planetProfile && (physics.boosterState === 'BOOSTBACK' || physics.boosterState === 'DESCENT' || physics.boosterState === 'APPROACH')) {
+        const profile = physics.planetProfile;
+        const planetRadius = profile.radius || 3390000;
+        const planetPos = profile.position || new THREE.Vector3();
+        const camToPlanet = new THREE.Vector3().subVectors(this.currentPos, planetPos);
+        const distToPlanetCenter = camToPlanet.length();
+        const minCamDist = planetRadius * 1.12;
+        if (distToPlanetCenter < minCamDist) {
+          camToPlanet.normalize().multiplyScalar(minCamDist);
+          this.currentPos.copy(planetPos).add(camToPlanet);
+        }
+      }
 
       this.camera.fov = 62.0;
       this.camera.updateProjectionMatrix();
@@ -514,6 +603,21 @@ export class MarsCameraController {
       this.currentPos.copy(center).addScaledVector(dir, camDist);
       this.currentLook.copy(center);
       this.camera.up.copy(roof);
+
+      // Prevent camera from penetrating planet during orbit transfer
+      if (physics.planetId && physics.planetProfile) {
+        const profile = physics.planetProfile;
+        const planetRadius = profile.radius || 3390000; // meters, default Mars
+        const planetPos = profile.position || new THREE.Vector3();
+        const camToPlanet = new THREE.Vector3().subVectors(this.currentPos, planetPos);
+        const distToPlanetCenter = camToPlanet.length();
+        const minCamDist = planetRadius * 1.15; // 15% clearance above surface
+        if (distToPlanetCenter < minCamDist) {
+          // Push camera out to safe distance
+          camToPlanet.normalize().multiplyScalar(minCamDist);
+          this.currentPos.copy(planetPos).add(camToPlanet);
+        }
+      }
     } else if (mode === 'CHASE') {
       // Full 360° gimbal orbit around Starship (default angle frames ship + planet, drag or gimbal buttons rotate 360°)
       const baseYaw = (phase === 'ON_PAD' || phase === 'COUNTDOWN')
@@ -536,6 +640,21 @@ export class MarsCameraController {
 
       this.currentPos.set(shipPos.x + offsetX, shipPos.y + stackCenterY + offsetY, shipPos.z + offsetZ);
       this.currentLook.set(shipPos.x, shipPos.y + stackCenterY, shipPos.z);
+
+      // Prevent camera from penetrating planet during orbital/entry phases
+      if (physics.planetId && physics.planetProfile && (phase === 'ORBIT' || phase === 'DEORBIT' || phase === 'HYPERSONIC_ENTRY' || phase === 'BELLYFLOP' || phase === 'LANDING_FLIP' || phase === 'TOUCHDOWN')) {
+        const profile = physics.planetProfile;
+        const planetRadius = profile.radius || 3390000; // meters, default Mars
+        const planetPos = profile.position || new THREE.Vector3();
+        const camToPlanet = new THREE.Vector3().subVectors(this.currentPos, planetPos);
+        const distToPlanetCenter = camToPlanet.length();
+        const minCamDist = planetRadius * 1.12; // 12% clearance above surface
+        if (distToPlanetCenter < minCamDist) {
+          // Push camera out to safe distance
+          camToPlanet.normalize().multiplyScalar(minCamDist);
+          this.currentPos.copy(planetPos).add(camToPlanet);
+        }
+      }
     } else if (mode === 'COCKPIT') {
       // Starship flight deck camera with full 360° gimbal look-around
       const localNose = new THREE.Vector3(0, physics.vehicle?.isMated ? 115.0 : 42.0, 4.7);
@@ -558,24 +677,37 @@ export class MarsCameraController {
 
       this.currentPos.set(shipPos.x + ox, shipPos.y + stackCenterY + oy, shipPos.z + oz);
       this.currentLook.set(shipPos.x, shipPos.y + stackCenterY, shipPos.z);
+
+      // Prevent camera from penetrating planet in free orbit
+      if (physics.planetId && physics.planetProfile) {
+        const profile = physics.planetProfile;
+        const planetRadius = profile.radius || 3390000;
+        const planetPos = profile.position || new THREE.Vector3();
+        const camToPlanet = new THREE.Vector3().subVectors(this.currentPos, planetPos);
+        const distToPlanetCenter = camToPlanet.length();
+        const minCamDist = planetRadius * 1.15;
+        if (distToPlanetCenter < minCamDist) {
+          camToPlanet.normalize().multiplyScalar(minCamDist);
+          this.currentPos.copy(planetPos).add(camToPlanet);
+        }
+      }
     }
 
-    // Subtle camera shake during engine burns and hypersonic re-entry
+    // Smooth harmonic camera shake during engine burns and hypersonic re-entry
+    this.shakeTime += dt;
     let flightShake = 0;
-    if (physics.throttle > 0.05) flightShake += physics.throttle * 0.12;
+    if (physics.throttle > 0.05) flightShake += physics.throttle * 0.14;
     if (physics.heat > 0.1) flightShake += physics.heat * 0.24;
-    if (phase === 'HOT_STAGING') flightShake += 0.3;
+    if (phase === 'HOT_STAGING') flightShake += 0.32;
 
     this.shakeIntensity = Math.max(this.shakeIntensity, flightShake);
 
     if (this.shakeIntensity > 0.001) {
-      const sx = (Math.random() - 0.5) * this.shakeIntensity * 0.28;
-      const sy = (Math.random() - 0.5) * this.shakeIntensity * 0.28;
-      const sz = (Math.random() - 0.5) * this.shakeIntensity * 0.28;
+      const s = this._harmonicShake(this.shakeIntensity * 0.85, this.shakeTime);
       this.camera.position.set(
-        this.currentPos.x + sx,
-        this.currentPos.y + sy,
-        this.currentPos.z + sz
+        this.currentPos.x + s.x,
+        this.currentPos.y + s.y,
+        this.currentPos.z + s.z
       );
       this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 2.2);
     } else {

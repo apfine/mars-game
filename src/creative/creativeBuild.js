@@ -212,6 +212,12 @@ export class CreativeBuildSystem {
       if (event.code !== 'KeyV' || event.repeat) return;
       if (this.engine.input?.suspended) return;
       if (document.querySelector('.career-panel.open')) return;
+      if (!this.canEnter()) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.flash('BUILDING DISABLED IN FLIGHT');
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       this.enter();
@@ -249,10 +255,26 @@ export class CreativeBuildSystem {
     }
   }
 
+  canEnter() {
+    if (!this.engine || this.engine.disposed) return false;
+    if (this.engine.mode === 'starship') return false;
+    if (this.engine.journey?.active) return false;
+    if (this.engine.mode === 'roadster' && this.engine.roadster?.group) {
+      const pos = this.engine.roadster.group.position;
+      const ground = this.surface(pos.x, pos.z);
+      if (pos.y > ground + 2.5) return false;
+    }
+    return true;
+  }
+
   enter() {
-    if (this.active || this.engine.disposed) return;
-    if (this.engine.input?.suspended) return;
-    if (document.querySelector('.modal-backdrop.active')) return;
+    if (this.active || this.engine.disposed) return false;
+    if (!this.canEnter()) {
+      this.flash('BUILDING DISABLED IN FLIGHT');
+      return false;
+    }
+    if (this.engine.input?.suspended) return false;
+    if (document.querySelector('.modal-backdrop.active')) return false;
     this.previousMode = this.engine.mode;
     this.previousFov = this.camera.fov;
     this.active = true;
@@ -272,6 +294,7 @@ export class CreativeBuildSystem {
     this.loadPlanet(this.planetId);
     this.notify();
     if (!this.engine.input?.isMobile) this.requestLook();
+    return true;
   }
 
   exit() {
@@ -338,6 +361,10 @@ export class CreativeBuildSystem {
 
   update(dt = 0) {
     if (this.engine.disposed) return;
+    if (this.active && !this.canEnter()) {
+      this.exit();
+      return;
+    }
     const planetId = this.engine.missionPhysics.planetId;
     if (planetId !== this.planetId) {
       this.persistNow();
@@ -377,8 +404,10 @@ export class CreativeBuildSystem {
     if (this.move.lengthSq() > 0) {
       this.move.normalize();
       this.position.addScaledVector(this.move, speed * delta);
-      this.applyCamera();
     }
+    const floor = this.surface(this.position.x, this.position.z) + 1.5;
+    if (this.position.y < floor) this.position.y = floor;
+    this.applyCamera();
   }
 
   updateTarget() {
@@ -795,6 +824,7 @@ export class CreativeBuildSystem {
       this.blockMeshes.set(type, mesh);
       this.blockRecords.set(type, records);
     }
+    this.rebuildColliders();
   }
 
   rebuildPrefabs() {
@@ -812,6 +842,150 @@ export class CreativeBuildSystem {
       this.solidRoot.add(group);
       this.prefabGroups.push(group);
     });
+    this.rebuildColliders();
+  }
+
+  rebuildColliders() {
+    const bucketSize = 16;
+    const buckets = new Map();
+    const addBox = (minX, maxX, minY, maxY, minZ, maxZ, material = 'metal') => {
+      const box = { minX, maxX, minY, maxY, minZ, maxZ, material };
+      const x0 = Math.floor(minX / bucketSize);
+      const x1 = Math.floor(maxX / bucketSize);
+      const z0 = Math.floor(minZ / bucketSize);
+      const z1 = Math.floor(maxZ / bucketSize);
+      for (let bx = x0; bx <= x1; bx++) {
+        for (let bz = z0; bz <= z1; bz++) {
+          const key = `${bx},${bz}`;
+          let list = buckets.get(key);
+          if (!list) {
+            list = [];
+            buckets.set(key, list);
+          }
+          list.push(box);
+        }
+      }
+    };
+    const half = BUILD_CELL * 0.5;
+    for (const block of this.builds?.blocks || []) {
+      if (!BLOCK_BY_ID[block.type]) continue;
+      const c = cellCenter(block);
+      addBox(c.x - half, c.x + half, c.y - half, c.y + half, c.z - half, c.z + half, 'stone');
+    }
+    for (const prefab of this.builds?.prefabs || []) {
+      const def = PREFAB_BY_ID[prefab.type];
+      if (!def) continue;
+      const rot = (prefab.rotation || 0) % 2;
+      const hw = (rot ? def.depth : def.width) * 0.5;
+      const hd = (rot ? def.width : def.depth) * 0.5;
+      addBox(prefab.x - hw, prefab.x + hw, prefab.y, prefab.y + (def.height || 10), prefab.z - hd, prefab.z + hd, 'metal');
+    }
+    this._colliderBuckets = buckets;
+    this._colliderBucketSize = bucketSize;
+  }
+
+  _queryColliders(x, z, radius = 0) {
+    const buckets = this._colliderBuckets;
+    if (!buckets || !buckets.size) return [];
+    const bs = this._colliderBucketSize || 16;
+    const x0 = Math.floor((x - radius) / bs);
+    const x1 = Math.floor((x + radius) / bs);
+    const z0 = Math.floor((z - radius) / bs);
+    const z1 = Math.floor((z + radius) / bs);
+    const seen = new Set();
+    const out = [];
+    for (let bx = x0; bx <= x1; bx++) {
+      for (let bz = z0; bz <= z1; bz++) {
+        const list = buckets.get(`${bx},${bz}`);
+        if (!list) continue;
+        for (const box of list) {
+          if (!seen.has(box)) {
+            seen.add(box);
+            out.push(box);
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  supportHeight(x, z, baseY, currentFeetY = Infinity, maxStepUp = 1.5) {
+    const list = this._queryColliders(x, z, 0.05);
+    let top = baseY;
+    for (const b of list) {
+      if (x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ) {
+        if (b.maxY > top && b.maxY <= currentFeetY + maxStepUp) {
+          top = b.maxY;
+        }
+      }
+    }
+    return top;
+  }
+
+  resolve(position, radius = 0.5, feetY = 0, bodyHeight = 1.8) {
+    const list = this._queryColliders(position.x, position.z, radius);
+    if (!list.length) return null;
+    let hitAny = false;
+    let totalNx = 0;
+    let totalNz = 0;
+    let maxPen = 0;
+    let hitMaterial = 'stone';
+    for (const b of list) {
+      if (feetY + bodyHeight <= b.minY + 0.05 || feetY + 0.35 >= b.maxY) continue;
+      if (position.x >= b.minX && position.x <= b.maxX && position.z >= b.minZ && position.z <= b.maxZ) {
+        const toMinX = position.x - b.minX;
+        const toMaxX = b.maxX - position.x;
+        const toMinZ = position.z - b.minZ;
+        const toMaxZ = b.maxZ - position.z;
+        const minEdge = Math.min(toMinX, toMaxX, toMinZ, toMaxZ);
+        let nx = 0;
+        let nz = 0;
+        const pen = minEdge + radius;
+        if (minEdge === toMinX) { nx = -1; position.x = b.minX - radius; }
+        else if (minEdge === toMaxX) { nx = 1; position.x = b.maxX + radius; }
+        else if (minEdge === toMinZ) { nz = -1; position.z = b.minZ - radius; }
+        else { nz = 1; position.z = b.maxZ + radius; }
+        totalNx += nx; totalNz += nz; maxPen = Math.max(maxPen, pen);
+        hitAny = true; hitMaterial = b.material;
+      } else {
+        const cx = THREE.MathUtils.clamp(position.x, b.minX, b.maxX);
+        const cz = THREE.MathUtils.clamp(position.z, b.minZ, b.maxZ);
+        const dx = position.x - cx;
+        const dz = position.z - cz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < radius * radius) {
+          const d = Math.sqrt(d2) || 0.001;
+          const pen = radius - d;
+          const nx = dx / d;
+          const nz = dz / d;
+          position.x += nx * pen;
+          position.z += nz * pen;
+          totalNx += nx; totalNz += nz; maxPen = Math.max(maxPen, pen);
+          hitAny = true; hitMaterial = b.material;
+        }
+      }
+    }
+    if (!hitAny) return null;
+    const len = Math.hypot(totalNx, totalNz) || 1;
+    return { hit: true, nx: totalNx / len, nz: totalNz / len, pen: maxPen, material: hitMaterial };
+  }
+
+  resolveVertical(position, prevY, radius = 0.5, bodyHeight = 1.8) {
+    const list = this._queryColliders(position.x, position.z, radius);
+    if (!list.length) return false;
+    let clamped = false;
+    for (const b of list) {
+      if (position.x + radius < b.minX || position.x - radius > b.maxX ||
+          position.z + radius < b.minZ || position.z - radius > b.maxZ) continue;
+      if (prevY >= b.maxY - 0.15 && position.y < b.maxY) {
+        position.y = b.maxY;
+        clamped = true;
+      } else if (prevY + bodyHeight <= b.minY + 0.15 && position.y + bodyHeight > b.minY) {
+        position.y = b.minY - bodyHeight;
+        clamped = true;
+      }
+    }
+    return clamped;
   }
 
   loadPlanet(planetId) {
@@ -872,6 +1046,7 @@ export class CreativeBuildSystem {
     const planet = PLANET_PROFILES[this.planetId] || {};
     return {
       active: this.active,
+      available: this.canEnter(),
       locked: this.locked,
       mobile: Boolean(this.engine.input?.isMobile),
       planet: this.planetId,

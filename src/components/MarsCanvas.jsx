@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { getPresenceClient } from '../utils/presenceClient.js';
-import CareerPanel from './CareerPanel.jsx';
 import CreativeBuildHUD from './CreativeBuildHUD.jsx';
+import ShortcutsModal from './ShortcutsModal.jsx';
 
 function IntelSeal({ className = '' }) {
   return (
@@ -176,47 +176,9 @@ export default function MarsCanvas() {
         </div>
       )}
 
-      {/* Classified operations chrome */}
-      <div className="intel-screen" aria-hidden="true">
-        <div className="intel-grid" />
-        <div className="intel-scanlines" />
-        <div className="intel-vignette" />
-      </div>
-
-      <div className="intel-frame" aria-hidden="true">
-        <span className="intel-corner tl" />
-        <span className="intel-corner tr" />
-        <span className="intel-corner bl" />
-        <span className="intel-corner br" />
-        <span className="intel-rail intel-rail-left">CLASSIFIED // SCI // NOFORN // HANDLE VIA SECURE CHANNELS</span>
-        <span className="intel-rail intel-rail-right">AUTHORIZED PERSONNEL ONLY // DSN CHANNEL 7 // MARS THEATER</span>
-      </div>
-
-      <div className="intel-masthead" aria-hidden="true">
-        <div className="intel-masthead-left">
-          <IntelSeal className="intel-seal" />
-          <b>MARS DIRECTORATE</b>
-          <span>SPECIAL OPERATIONS DIVISION</span>
-        </div>
-        <div className="intel-masthead-center">OPERATION RED DUST // FIELD STATION ARES</div>
-        <div className="intel-masthead-right">CASE 04-1147 // DSN LINK SECURE</div>
-      </div>
-
       <div id="canvas-container" ref={containerRef} />
       {gameEngine && <CreativeBuildHUD engine={gameEngine} />}
-      {career && <CareerPanel career={career} />}
-      <div id="camera-zoom-controls" className="camera-zoom-controls" aria-label="Camera zoom controls">
-        <button id="camera-zoom-in" type="button" aria-label="Zoom camera in" title="Zoom in">+</button>
-        <button id="camera-zoom-reset" type="button" aria-label="Reset camera view" title="Reset camera view">RESET</button>
-        <button id="camera-zoom-out" type="button" aria-label="Zoom camera out" title="Zoom out">−</button>
-      </div>
-
-      {/* Permanent Live Online Players Counter Badge */}
-      <div id="live-players-badge" className="spx-live-badge" title="Active engineers online in real-time">
-        <span className="live-dot-pulse"></span>
-        <span className="live-txt">LIVE PLAYERS</span>
-        <span id="online-players-count" className="live-num">12</span>
-      </div>
+      <ShortcutsModal engine={gameEngine} />
 
       {/* =========================================================
           ROVER & FIRST-PERSON WALKING HUD (SpaceX Glassmorphic UI)
@@ -260,6 +222,15 @@ export default function MarsCanvas() {
               title="Exit or board a nearby vehicle (Key E)"
             >
               WALK [E]
+            </button>
+            <button
+              type="button"
+              className="sf-shortcuts-trigger"
+              aria-label="Keyboard Shortcuts"
+              title="Show all keyboard shortcuts (?)"
+              onClick={() => window.dispatchEvent(new CustomEvent('mars:toggle-shortcuts'))}
+            >
+              ?
             </button>
             {/* Rover Tools Dropdown */}
             <div className="spx-dropdown" id="rover-actions-dropdown">
@@ -528,6 +499,15 @@ export default function MarsCanvas() {
                 <button className="dropdown-item" id="flight-exit-btn">🧑‍🚀 RETURN TO EVA</button>
               </div>
             </div>
+            <button
+              type="button"
+              className="sf-shortcuts-trigger"
+              aria-label="Keyboard Shortcuts"
+              title="Show all keyboard shortcuts (?)"
+              onClick={() => window.dispatchEvent(new CustomEvent('mars:toggle-shortcuts'))}
+            >
+              ?
+            </button>
           </div>
         </div>
 

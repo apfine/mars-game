@@ -307,80 +307,86 @@ export class StarbaseObstacleSystem {
     let totalNx = 0;
     let totalNz = 0;
     let maxPen = 0;
-
     let hitMaterial = 'metal';
 
-    for (const obs of this.obstacles) {
-      // Floors are resolved vertically by supportHeight, including their ramps.
-      if (obs.name === 'FACTORY_FOUNDATION') continue;
-      // Height check
-      if (currentY !== undefined && (currentY + bodyHeight < obs.minY || currentY >= obs.maxY)) {
-        continue;
-      }
-
-      if (obs.type === 'cylinder') {
-        const dx = position.x - obs.x;
-        const dz = position.z - obs.z;
-        const distSq = dx * dx + dz * dz;
-        const minSafeDist = obs.radius + radius;
-        if (distSq < minSafeDist * minSafeDist) {
-          const dist = Math.sqrt(distSq) || 0.001;
-          const pen = minSafeDist - dist;
-          const nx = distSq < 1e-10 ? 1 : dx / dist;
-          const nz = dz / dist;
-          position.x += nx * pen;
-          position.z += nz * pen;
-          totalNx += nx;
-          totalNz += nz;
-          maxPen = Math.max(maxPen, pen);
-          hitAny = true;
-          hitMaterial = obs.material || 'metal';
+    for (let iter = 0; iter < 3; iter++) {
+      let iterHit = false;
+      for (const obs of this.obstacles) {
+        // Floors are resolved vertically by supportHeight, including their ramps.
+        if (obs.name === 'FACTORY_FOUNDATION') continue;
+        // Height check
+        if (currentY !== undefined && (currentY + bodyHeight < obs.minY || currentY >= obs.maxY)) {
+          continue;
         }
-      } else if (obs.type === 'box') {
-        // Nearest point on AABB
-        const clampedX = THREE.MathUtils.clamp(position.x, obs.minX, obs.maxX);
-        const clampedZ = THREE.MathUtils.clamp(position.z, obs.minZ, obs.maxZ);
-        const dx = position.x - clampedX;
-        const dz = position.z - clampedZ;
-        const distSq = dx * dx + dz * dz;
 
-        // Inside the box
-        if (position.x >= obs.minX && position.x <= obs.maxX &&
-            position.z >= obs.minZ && position.z <= obs.maxZ) {
-          const toMinX = position.x - obs.minX;
-          const toMaxX = obs.maxX - position.x;
-          const toMinZ = position.z - obs.minZ;
-          const toMaxZ = obs.maxZ - position.z;
-          const minEdge = Math.min(toMinX, toMaxX, toMinZ, toMaxZ);
+        if (obs.type === 'cylinder') {
+          const dx = position.x - obs.x;
+          const dz = position.z - obs.z;
+          const distSq = dx * dx + dz * dz;
+          const minSafeDist = obs.radius + radius;
+          if (distSq < minSafeDist * minSafeDist) {
+            const dist = Math.sqrt(distSq) || 0.001;
+            const pen = minSafeDist - dist;
+            const nx = distSq < 1e-10 ? 1 : dx / dist;
+            const nz = dz / dist;
+            position.x += nx * pen;
+            position.z += nz * pen;
+            totalNx += nx;
+            totalNz += nz;
+            maxPen = Math.max(maxPen, pen);
+            hitAny = true;
+            iterHit = true;
+            hitMaterial = obs.material || 'metal';
+          }
+        } else if (obs.type === 'box') {
+          // Nearest point on AABB
+          const clampedX = THREE.MathUtils.clamp(position.x, obs.minX, obs.maxX);
+          const clampedZ = THREE.MathUtils.clamp(position.z, obs.minZ, obs.maxZ);
+          const dx = position.x - clampedX;
+          const dz = position.z - clampedZ;
+          const distSq = dx * dx + dz * dz;
 
-          let nx = 0;
-          let nz = 0;
-          let pen = minEdge + radius;
-          if (minEdge === toMinX) { nx = -1; position.x = obs.minX - radius; }
-          else if (minEdge === toMaxX) { nx = 1; position.x = obs.maxX + radius; }
-          else if (minEdge === toMinZ) { nz = -1; position.z = obs.minZ - radius; }
-          else { nz = 1; position.z = obs.maxZ + radius; }
+          // Inside the box
+          if (position.x >= obs.minX && position.x <= obs.maxX &&
+              position.z >= obs.minZ && position.z <= obs.maxZ) {
+            const toMinX = position.x - obs.minX;
+            const toMaxX = obs.maxX - position.x;
+            const toMinZ = position.z - obs.minZ;
+            const toMaxZ = obs.maxZ - position.z;
+            const minEdge = Math.min(toMinX, toMaxX, toMinZ, toMaxZ);
 
-          totalNx += nx;
-          totalNz += nz;
-          maxPen = Math.max(maxPen, pen);
-          hitAny = true;
-          hitMaterial = obs.material || 'metal';
-        } else if (distSq < radius * radius) {
-          // Outside but touching corner/edge
-          const dist = Math.sqrt(distSq) || 0.001;
-          const pen = radius - dist;
-          const nx = dx / dist;
-          const nz = dz / dist;
-          position.x += nx * pen;
-          position.z += nz * pen;
-          totalNx += nx;
-          totalNz += nz;
-          maxPen = Math.max(maxPen, pen);
-          hitAny = true;
-          hitMaterial = obs.material || 'metal';
+            let nx = 0;
+            let nz = 0;
+            let pen = minEdge + radius;
+            if (minEdge === toMinX) { nx = -1; position.x = obs.minX - radius; }
+            else if (minEdge === toMaxX) { nx = 1; position.x = obs.maxX + radius; }
+            else if (minEdge === toMinZ) { nz = -1; position.z = obs.minZ - radius; }
+            else { nz = 1; position.z = obs.maxZ + radius; }
+
+            totalNx += nx;
+            totalNz += nz;
+            maxPen = Math.max(maxPen, pen);
+            hitAny = true;
+            iterHit = true;
+            hitMaterial = obs.material || 'metal';
+          } else if (distSq < radius * radius) {
+            // Outside but touching corner/edge
+            const dist = Math.sqrt(distSq) || 0.001;
+            const pen = radius - dist;
+            const nx = dx / dist;
+            const nz = dz / dist;
+            position.x += nx * pen;
+            position.z += nz * pen;
+            totalNx += nx;
+            totalNz += nz;
+            maxPen = Math.max(maxPen, pen);
+            hitAny = true;
+            iterHit = true;
+            hitMaterial = obs.material || 'metal';
+          }
         }
       }
+      if (!iterHit) break;
     }
 
     if (hitAny) {
@@ -394,5 +400,22 @@ export class StarbaseObstacleSystem {
       };
     }
     return null;
+  }
+
+  resolveVertical(position, prevY, radius = 1.0, bodyHeight = 1.8) {
+    let clamped = false;
+    for (const obs of this.obstacles) {
+      if (obs.type !== 'box') continue;
+      if (position.x + radius < obs.minX || position.x - radius > obs.maxX ||
+          position.z + radius < obs.minZ || position.z - radius > obs.maxZ) continue;
+      if (prevY >= obs.maxY - 0.15 && position.y < obs.maxY) {
+        position.y = obs.maxY;
+        clamped = true;
+      } else if (prevY + bodyHeight <= obs.minY + 0.15 && position.y + bodyHeight > obs.minY) {
+        position.y = obs.minY - bodyHeight;
+        clamped = true;
+      }
+    }
+    return clamped;
   }
 }

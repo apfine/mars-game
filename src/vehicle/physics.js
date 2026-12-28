@@ -191,44 +191,49 @@ export class MarsRoverPhysics {
     this._vRight.set(cosY, 0, -sinY);
     this._vUp.set(0, 1, 0);
 
-    // 6. Horizontal Displacement (X and Z)
-    const fwdMoveX = sinY * this.speed * dt;
-    const fwdMoveZ = cosY * this.speed * dt;
-    const latMoveX = cosY * this.lateralVelocity * dt;
-    const latMoveZ = -sinY * this.lateralVelocity * dt;
-
-    this.position.x += fwdMoveX + latMoveX;
-    this.position.z += fwdMoveZ + latMoveZ;
-
-    // 6b. Obstacle collision (boulders, outcrops, monuments): push out and bounce
+    // 6. Horizontal Displacement (X and Z) with distance-based substepping to prevent wall tunneling
     this.landSpeed = 0;
-    if (this.collider) {
-      const hit = this.collider.resolve(this.position, this.collisionRadius, this.position.y - this.rideHeight);
-      if (hit) {
-        this.lastCollisionMaterial = hit.material || 'metal';
-        this.position.x += hit.nx * hit.pen;
-        this.position.z += hit.nz * hit.pen;
-        const vx = sinY * this.speed + cosY * this.lateralVelocity;
-        const vz = cosY * this.speed - sinY * this.lateralVelocity;
-        const vn = vx * hit.nx + vz * hit.nz;
-        if (vn < 0) {
-          const k = -1.3 * vn; // 0.3 restitution
-          const nvx = vx + hit.nx * k;
-          const nvz = vz + hit.nz * k;
-          this.speed = (nvx * sinY + nvz * cosY) * 0.9;
-          this.lateralVelocity = nvx * cosY - nvz * sinY;
-          // Glancing blows twist the nose away from the obstacle
-          this.yaw += (hit.nx * cosY - hit.nz * sinY) * Math.min(1, -vn / 12) * 0.25;
-          this.impact = Math.max(this.impact, -vn);
+    const totalVx = sinY * this.speed + cosY * this.lateralVelocity;
+    const totalVz = cosY * this.speed - sinY * this.lateralVelocity;
+    const totalMove = Math.hypot(totalVx, totalVz) * dt;
+    const substeps = Math.max(1, Math.ceil(totalMove / 0.45));
+    const subDt = dt / substeps;
+
+    for (let s = 0; s < substeps; s++) {
+      this.position.x += (sinY * this.speed + cosY * this.lateralVelocity) * subDt;
+      this.position.z += (cosY * this.speed - sinY * this.lateralVelocity) * subDt;
+
+      // 6b. Obstacle collision (collider mutates position in place — no double push-out!)
+      if (this.collider) {
+        const feetY = this.position.y - this.rideHeight;
+        const hit = this.collider.resolve(this.position, this.collisionRadius, feetY);
+        if (hit) {
+          this.lastCollisionMaterial = hit.material || 'metal';
+          const vx = sinY * this.speed + cosY * this.lateralVelocity;
+          const vz = cosY * this.speed - sinY * this.lateralVelocity;
+          const vn = vx * hit.nx + vz * hit.nz;
+          if (vn < 0) {
+            const k = -1.3 * vn; // 0.3 restitution
+            const nvx = vx + hit.nx * k;
+            const nvz = vz + hit.nz * k;
+            this.speed = (nvx * sinY + nvz * cosY) * 0.9;
+            this.lateralVelocity = nvx * cosY - nvz * sinY;
+            // Glancing blows twist the nose away from the obstacle
+            this.yaw += (hit.nx * cosY - hit.nz * sinY) * Math.min(1, -vn / 12) * 0.25;
+            this.impact = Math.max(this.impact, -vn);
+          }
         }
       }
     }
 
-    // 7. Ground Adherence & Vertical Suspension (Y)
-    const centerGroundY = this.surfaceHeight(this.position.x, this.position.z);
-    const targetY = centerGroundY + this.rideHeight;
-    const gvyNow = this.lastGroundY === null ? 0 : (centerGroundY - this.lastGroundY) / dt;
-    this.lastGroundY = centerGroundY;
+    // 7. Ground Adherence & Vertical Suspension (Y) — sample center and wheel offsets so crests never clip
+    const centerGroundY = this.surfaceHeight(this.position.x, this.position.z, this.position.y - this.rideHeight, 1.5);
+    const wheelFrontY = this.surfaceHeight(this.position.x + sinY * 1.35, this.position.z + cosY * 1.35, this.position.y - this.rideHeight, 1.5);
+    const wheelRearY = this.surfaceHeight(this.position.x - sinY * 1.35, this.position.z - cosY * 1.35, this.position.y - this.rideHeight, 1.5);
+    const effectiveGroundY = Math.max(centerGroundY, (wheelFrontY + wheelRearY) * 0.5);
+    const targetY = effectiveGroundY + this.rideHeight;
+    const gvyNow = this.lastGroundY === null ? 0 : (effectiveGroundY - this.lastGroundY) / dt;
+    this.lastGroundY = effectiveGroundY;
 
     if (!this.isAirborne) {
       const heightDiff = targetY - this.position.y;
