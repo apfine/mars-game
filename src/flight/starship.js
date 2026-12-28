@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { STARBASE_LAYOUT as L, LIFT_POINTS } from './starbaseLayout.js';
+import { getConcreteMaps, getAsphaltMaps, getIndustrialMetalMaps, getPanelMaps } from '../effects/realism.js';
 
 // -------------------------------------------------------------
 // SpaceX Starship + Super Heavy Stack & Expanded Mars Starbase
@@ -690,11 +691,15 @@ export class StarshipMissionVehicle {
       dithering: true
     });
 
+    const towerMetalMaps = getIndustrialMetalMaps([4, 4]);
     this.matTower = new THREE.MeshStandardMaterial({
-      color: 0x32353b,
+      color: 0x3f434b,
+      normalMap: towerMetalMaps.normalMap,
+      normalScale: new THREE.Vector2(0.7, 0.7),
+      roughnessMap: towerMetalMaps.roughnessMap,
       metalness: 0.72,
       roughness: 0.56,
-      envMapIntensity: 0.8
+      envMapIntensity: 0.85
     });
 
     this.matGridFin = new THREE.MeshStandardMaterial({
@@ -704,15 +709,24 @@ export class StarshipMissionVehicle {
       wireframe: true
     });
 
+    const concreteMaps = getConcreteMaps([8, 8]);
     this.matConcrete = new THREE.MeshStandardMaterial({
-      color: 0x48423c,
-      roughness: 0.95,
-      metalness: 0.02,
-      envMapIntensity: 0.4
+      color: 0x8e887f,
+      map: concreteMaps.map,
+      normalMap: concreteMaps.normalMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: concreteMaps.roughnessMap,
+      roughness: 0.94,
+      metalness: 0.03,
+      envMapIntensity: 0.45
     });
 
+    const tankPanelMaps = getPanelMaps();
     this.matWhiteTank = new THREE.MeshStandardMaterial({
       color: 0xe6e4e0,
+      normalMap: tankPanelMaps.normalMap,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: tankPanelMaps.roughnessMap,
       roughness: 0.38,
       metalness: 0.55,
       envMapIntensity: 1.0
@@ -1108,11 +1122,16 @@ export class StarshipMissionVehicle {
     slab.receiveShadow = true;
     group.add(slab);
 
+    const hallMetalMaps = getIndustrialMetalMaps([6, 4]);
     const hallMat = new THREE.MeshStandardMaterial({
-      color: 0x98a2ad,
+      color: 0xb0bac5,
+      map: hallMetalMaps.map,
+      normalMap: hallMetalMaps.normalMap,
+      normalScale: new THREE.Vector2(0.8, 0.8),
+      roughnessMap: hallMetalMaps.roughnessMap,
       metalness: 0.65,
-      roughness: 0.44,
-      envMapIntensity: 0.8
+      roughness: 0.46,
+      envMapIntensity: 0.85
     });
     const frameMat = this.matTower;
     const darkMat = this.matDarkMetal;
@@ -1519,9 +1538,14 @@ export class StarshipMissionVehicle {
   }
 
   buildYardRoads(pad) {
+    const asphaltMaps = getAsphaltMaps([2, 10]);
     const roadMat = new THREE.MeshStandardMaterial({
-      color: 0x2b2b2e,
-      metalness: 0.15,
+      color: 0x6a6c70,
+      map: asphaltMaps.map,
+      normalMap: asphaltMaps.normalMap,
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      roughnessMap: asphaltMaps.roughnessMap,
+      metalness: 0.08,
       roughness: 0.92,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -1703,15 +1727,15 @@ export class StarshipMissionVehicle {
     barrel.castShadow = true;
     ship.add(barrel);
 
-    // Windward Heat Shield
+    // Windward Heat Shield - consistent metallic/heat-shield shading
     const shieldBelly = new THREE.Mesh(
-      new THREE.CylinderGeometry(r * 1.01, r * 1.01, barrelH, 24, 1, false, Math.PI * 0.5, Math.PI),
+      new THREE.CylinderGeometry(r * 1.012, r * 1.012, barrelH, 24, 1, false, -Math.PI * 0.5, Math.PI),
       this.matHeatshield
     );
     shieldBelly.position.y = barrelH / 2;
     ship.add(shieldBelly);
 
-    // Tangent-ogive nosecone (true Starship silhouette)
+    // Tangent-ogive nosecone (true Starship silhouette) - clean forward/aft flap silhouettes
     const ogivePoints = makeOgiveProfile(r, noseH, 18);
     const nose = new THREE.Mesh(new THREE.LatheGeometry(ogivePoints, 24), this.matSteel);
     nose.position.y = barrelH;
@@ -1719,25 +1743,51 @@ export class StarshipMissionVehicle {
     ship.add(nose);
 
     const noseShield = new THREE.Mesh(
-      new THREE.LatheGeometry(ogivePoints, 24, Math.PI * 0.5, Math.PI),
+      new THREE.LatheGeometry(ogivePoints, 24, -Math.PI * 0.5, Math.PI),
       this.matHeatshield
     );
     noseShield.scale.set(1.01, 1.0, 1.01);
     noseShield.position.y = barrelH;
     ship.add(noseShield);
 
-    // Flaps: planar panels in the X-Y plane (span outward, chord along the hull),
-    // rooted flush into the barrel so they read as attached hardware.
+    // Flaps: anchored with structural hinge fairings like the dynamic Starship,
+    // so they read as attached hardware, not floating plates.
     const ffGeo = makeBeveledFlapGeometry(3.2, 3.8, 0.32);
     const afGeo = makeBeveledFlapGeometry(4.6, 10.0, 0.42);
+    const ffFairingGeo = new THREE.CylinderGeometry(0.55, 0.65, 4.2, 16);
+    const afFairingGeo = new THREE.CylinderGeometry(0.72, 0.85, 11.6, 16);
     for (const sx of [-1, 1]) {
-      const ff = new THREE.Mesh(ffGeo, this.matHeatshield);
-      ff.position.set(sx * (r - 0.1 + 1.6), barrelH + noseH * 0.45, 0);
-      ship.add(ff);
+      // Forward flap fairing - connects directly into hull
+      const ffFairing = new THREE.Mesh(ffFairingGeo, this.matHeatshield);
+      ffFairing.position.set(sx * (r - 0.05), barrelH + noseH * 0.45, 0);
+      ship.add(ffFairing);
 
-      const af = new THREE.Mesh(afGeo, this.matHeatshield);
-      af.position.set(sx * (r - 0.1 + 2.3), 6.5, 0);
-      ship.add(af);
+      const ffRootBracket = new THREE.Mesh(new THREE.BoxGeometry(0.8, 3.6, 1.2), this.matDarkMetal);
+      ffRootBracket.position.set(sx * (r - 0.25), barrelH + noseH * 0.45, 0);
+      ship.add(ffRootBracket);
+
+      const ffHinge = new THREE.Group();
+      ffHinge.position.set(sx * (r - 0.1), barrelH + noseH * 0.45, 0);
+      const ffMesh = new THREE.Mesh(ffGeo, this.matHeatshield);
+      ffMesh.position.set(sx * 1.6, 0, 0);
+      ffHinge.add(ffMesh);
+      ship.add(ffHinge);
+
+      // Aft flap fairing - heavy strakes welded flush to barrel
+      const afFairing = new THREE.Mesh(afFairingGeo, this.matHeatshield);
+      afFairing.position.set(sx * (r - 0.02), 6.5, 0);
+      ship.add(afFairing);
+
+      const afRootBracket = new THREE.Mesh(new THREE.BoxGeometry(0.9, 10.8, 1.6), this.matDarkMetal);
+      afRootBracket.position.set(sx * (r - 0.2), 6.5, 0);
+      ship.add(afRootBracket);
+
+      const afHinge = new THREE.Group();
+      afHinge.position.set(sx * (r - 0.1), 6.5, 0);
+      const afMesh = new THREE.Mesh(afGeo, this.matHeatshield);
+      afMesh.position.set(sx * 2.3, 0, 0);
+      afHinge.add(afMesh);
+      ship.add(afHinge);
     }
 
     // Deployable / Deployed Landing Legs (Ref Image 2 & 3)

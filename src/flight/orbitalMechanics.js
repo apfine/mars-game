@@ -60,3 +60,24 @@ export function sampleTransfer(orbit, t) {
   return { x, z, speed: Math.sqrt((orbit.mu || SUN_MU) * (2 / r - 1 / orbit.a)) };
 }
 export function orbitalRate(au) { return Math.sqrt(SUN_MU / (au * AU) ** 3); }
+
+// Continuous real-angular-size scale mapping from 1:1 local planetary orbit
+// (renderRadius === physicalRadius) to the compressed solar-system navigation
+// frame (renderRadius === sceneRadius(physicalRadius)).
+// Preserves exact angular diameter: renderRadius / renderDistance === R / physDist.
+export function computeContinuousTransferBodyScale(physicalRadius, entryAltitude, navDistanceSceneUnits) {
+  const safeAlt = Math.max(1000, entryAltitude || 100000);
+  const baseDist = physicalRadius + safeAlt;
+  const physDist = baseDist + Math.max(0, navDistanceSceneUnits) * (AU / SCENE_AU);
+  const ratio = physDist / baseDist;
+  const logBlend = Math.min(1, Math.max(0, Math.log(ratio) / Math.log(120)));
+  const w = logBlend * logBlend * logBlend * (logBlend * (logBlend * 6 - 15) + 10);
+  const k = SCENE_AU / AU;
+  const scaleFactor = Math.pow(k, w);
+  return {
+    physicalDistance: physDist,
+    renderDistance: physDist * scaleFactor,
+    renderRadius: physicalRadius * scaleFactor,
+    blend: w
+  };
+}

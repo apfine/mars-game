@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { getMarsHeight } from './noise.js';
 import { getMoonHeight } from './moonSurface.js';
+import { getRegolithMaps } from '../effects/realism.js';
 
 // Mars High-Fidelity Geological Terrain Shader
 // Incorporates sedimentary bedrock flagstones (as seen in NASA Curiosity/Perseverance reference),
@@ -131,8 +132,8 @@ export function createMarsTerrainMaterial(options = {}) {
       float horizDist = length(toCam.xz);
       float airFactor = max(uFlightMode, clamp((uCamAltitude - 35.0) / 85.0, 0.0, 1.0));
 
-      // When airborne or in Flight Mode, clip the 840m square corners into a clean 400m circle so it never looks like a square or ring!
-      if (airFactor > 0.01 && horizDist > 400.0) {
+      // When airborne or in Flight Mode, clip the 1.98km square corners into a clean 950m circle so it never looks like a square or ring!
+      if (airFactor > 0.01 && horizDist > 950.0) {
         discard;
       }
 
@@ -243,8 +244,8 @@ export function createMarsTerrainMaterial(options = {}) {
       finalColor = mix(finalColor, uMarsDustHazeColor, fogFactor);
 
       // Circular perimeter & altitude alpha feathering when airborne
-      float radialAlpha = 1.0 - smoothstep(210.0, 398.0, horizDist);
-      float altAlpha = 1.0 - smoothstep(420.0, 900.0, uCamAltitude);
+      float radialAlpha = 1.0 - smoothstep(550.0, 945.0, horizDist);
+      float altAlpha = 1.0 - smoothstep(900.0, 2200.0, uCamAltitude);
       float outAlpha = mix(1.0, radialAlpha * altAlpha, airFactor);
 
       gl_FragColor = vec4(finalColor, outAlpha);
@@ -263,9 +264,9 @@ export function createMarsTerrainMaterial(options = {}) {
 }
 
 // Terrain Chunk Dimensions & Progressive Streaming Configuration
-export const CHUNK_SIZE = 120.0;
-export const CHUNK_SEGMENTS = 28; // 28x28 grid: fast generation with shader micro-normal detail
-export const GRID_RADIUS = 3;     // 7x7 = 49 total active chunks covering ~840m x 840m
+export const CHUNK_SIZE = 220.0;
+export const CHUNK_SEGMENTS = 32; // 32x32 grid: crisp silhouettes with shader micro-normal detail
+export const GRID_RADIUS = 4;     // 9x9 = 81 total active chunks covering ~1.98km x 1.98km
 
 export class MarsTerrainManager {
   constructor(scene, options = {}) {
@@ -318,8 +319,14 @@ export class MarsTerrainManager {
       }
       geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
       geometry.computeVertexNormals();
+      const regolith = getRegolithMaps([80, 80]);
       this.moonBackdrop = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
-        vertexColors: true, roughness: 1, metalness: 0,
+        vertexColors: true,
+        map: regolith.map,
+        normalMap: regolith.normalMap,
+        normalScale: new THREE.Vector2(1.0, 1.0),
+        roughnessMap: regolith.roughnessMap,
+        roughness: 0.96, metalness: 0,
         emissive: 0x25272d, emissiveIntensity: 0.35,
         side: THREE.DoubleSide, fog: false
       }));
@@ -346,11 +353,11 @@ export class MarsTerrainManager {
   setCameraAltitude(alt) {
     const a = Math.max(0, alt);
     this.material.uniforms.uCamAltitude.value = a;
-    this.material.uniforms.uFogNear.value = this.planetId === 'moon' ? 1e8 : 110;
-    this.material.uniforms.uFogFar.value = this.planetId === 'moon' ? 2e8 : 520;
-    // Hide the 840m near-ground 3D chunk grid above 920m so it never appears as a tiny square from high altitude
+    this.material.uniforms.uFogNear.value = this.planetId === 'moon' ? 1e8 : 450;
+    this.material.uniforms.uFogFar.value = this.planetId === 'moon' ? 2e8 : 1850;
+    // Hide the 1.98km near-ground 3D chunk grid above 2400m so it never appears as a tiny square from high altitude
     if (this.group) {
-      this.group.visible = a < 920.0;
+      this.group.visible = a < 2400.0;
     }
   }
 

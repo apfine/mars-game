@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { getMarsHeight, getMarsNormal, simplex2D } from './noise.js';
 import { createHabitat, createRelayStation } from './habitat.js';
+import { getRockMaps } from '../effects/realism.js';
 
 // Deterministic Pseudo-Random Hash for Sector Seeding
 function hash21(x, z) {
@@ -60,8 +61,8 @@ export class MarsScatterManager {
     this.worldSeed = (Math.random() * 1e9) | 0;
     
     // Chunk-based Rock Scatter parameters (optimized for instant loading & 60fps)
-    this.sectorSize = 60.0; // 60m x 60m per scatter sector
-    this.sectorRadius = 3;  // 7x7 = 49 active sectors (~420m diameter)
+    this.sectorSize = 80.0; // 80m x 80m per scatter sector (~560m diameter)
+    this.sectorRadius = 3;  // 7x7 = 49 active sectors
     this.maxRocksPerSector = 16;
 
     this.activeSectors = new Map();
@@ -137,11 +138,16 @@ export class MarsScatterManager {
   initRockMeshes() {
     // Weathered Mars iron-oxide & basalt rock material; colour comes per-instance.
     // Dust-coated top faces are injected into the shader so upward-facing surfaces look sand-dusted.
+    const rockMaps = getRockMaps([2, 2]);
     const rockMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
+      map: rockMaps.map,
+      normalMap: rockMaps.normalMap,
+      normalScale: new THREE.Vector2(1.1, 1.1),
+      roughnessMap: rockMaps.roughnessMap,
       roughness: 0.93,
       metalness: 0.05,
-      flatShading: true
+      flatShading: false
     });
     rockMat.onBeforeCompile = (shader) => {
       shader.fragmentShader = shader.fragmentShader.replace(

@@ -328,3 +328,544 @@ export function makeContactShadow(width, depth, opacity = 0.6) {
   mesh.renderOrder = 3;
   return mesh;
 }
+
+// ===========================================================================
+// Procedural PBR Surface & Automotive Texture Library
+// All generators are cached and DOM-safe so Node unit tests run without canvas.
+// ===========================================================================
+
+function fbm2D(x, y, octaves = 3) {
+  let v = 0;
+  let a = 0.5;
+  let f = 1;
+  for (let i = 0; i < octaves; i++) {
+    const ix = Math.floor(x * f);
+    const iy = Math.floor(y * f);
+    const fx = x * f - ix;
+    const fy = y * f - iy;
+    const ux = fx * fx * (3 - 2 * fx);
+    const uy = fy * fy * (3 - 2 * fy);
+    const h00 = hash(ix, iy);
+    const h10 = hash(ix + 1, iy);
+    const h01 = hash(ix, iy + 1);
+    const h11 = hash(ix + 1, iy + 1);
+    const nx0 = h00 + (h10 - h00) * ux;
+    const nx1 = h01 + (h11 - h01) * ux;
+    v += (nx0 + (nx1 - nx0) * uy) * a;
+    f *= 2;
+    a *= 0.5;
+  }
+  return v;
+}
+
+function rgbCanvas(size, pixelFn) {
+  const canvas = makeCanvas(size, size);
+  if (!canvas) return null;
+  const ctx = canvas.getContext('2d');
+  const img = ctx.createImageData(size, size);
+  const d = img.data;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const [r, g, b] = pixelFn(x, y, size);
+      const i = (y * size + x) * 4;
+      d[i] = Math.max(0, Math.min(255, Math.round(r)));
+      d[i + 1] = Math.max(0, Math.min(255, Math.round(g)));
+      d[i + 2] = Math.max(0, Math.min(255, Math.round(b)));
+      d[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}
+
+// 1. Weathered Concrete: expansion joints, aggregate grain, subtle weathering stains.
+export function getConcreteMaps(repeat = [16, 16]) {
+  return cached(`concrete_${repeat[0]}_${repeat[1]}`, () => {
+    const size = 256;
+    const height = (x, y) => {
+      const jx = Math.min(x % 128, 128 - (x % 128));
+      const jy = Math.min(y % 128, 128 - (y % 128));
+      const joint = (jx < 2 || jy < 2) ? -0.26 : 0;
+      const stain = (fbm2D(x * 0.04, y * 0.04, 3) - 0.5) * 0.22;
+      const agg = (hash(x, y) - 0.5) * 0.14;
+      return 0.52 + joint + stain + agg;
+    };
+    const colorCanvas = rgbCanvas(size, (x, y) => {
+      const jx = Math.min(x % 128, 128 - (x % 128));
+      const jy = Math.min(y % 128, 128 - (y % 128));
+      const joint = (jx < 2 || jy < 2) ? 0.58 : 1.0;
+      const mottle = 0.86 + fbm2D(x * 0.03, y * 0.03, 3) * 0.28;
+      const grit = (hash(x, y) - 0.5) * 20;
+      const base = (158 * mottle + grit) * joint;
+      return [base + 4, base + 2, base - 4];
+    });
+    return {
+      map: texFrom(colorCanvas, { srgb: true, repeat }),
+      normalMap: texFrom(normalFromHeight(height, size, 2.6), { repeat }),
+      roughnessMap: texFrom(grayCanvas(size, (x, y) => 0.78 + (fbm2D(x * 0.05, y * 0.05, 2) - 0.5) * 0.18 + (hash(x, y) - 0.5) * 0.08), { repeat })
+    };
+  });
+}
+
+// 2. Coarse Asphalt Road: dark mineral aggregate, subtle tire-lane polish.
+export function getAsphaltMaps(repeat = [2, 12]) {
+  return cached(`asphalt_${repeat[0]}_${repeat[1]}`, () => {
+    const size = 256;
+    const laneWear = (x) => {
+      const u = x / size;
+      return Math.exp(-Math.pow((u - 0.3) / 0.12, 2)) + Math.exp(-Math.pow((u - 0.7) / 0.12, 2));
+    };
+    const height = (x, y) => {
+      const wear = laneWear(x) * 0.08;
+      const agg = (hash(x, y) - 0.5) * 0.26 + (fbm2D(x * 0.08, y * 0.08, 2) - 0.5) * 0.15;
+      return 0.5 - wear + agg;
+    };
+    const colorCanvas = rgbCanvas(size, (x, y) => {
+      const wear = laneWear(x) * 14;
+      const stone = hash(x, y) > 0.88 ? 22 : (hash(x, y) - 0.5) * 18;
+      const mottle = (fbm2D(x * 0.04, y * 0.04, 2) - 0.5) * 14;
+      const v = 50 + wear + stone + mottle;
+      return [v, v + 1, v + 3];
+    });
+    return {
+      map: texFrom(colorCanvas, { srgb: true, repeat }),
+      normalMap: texFrom(normalFromHeight(height, size, 3.0), { repeat }),
+      roughnessMap: texFrom(grayCanvas(size, (x, y) => 0.88 - laneWear(x) * 0.18 + (hash(x, y) - 0.5) * 0.08), { repeat })
+    };
+  });
+}
+
+// 3. Coastal Sand: warm mineral sand with gentle wind/wave ripples.
+export function getSandMaps(repeat = [24, 24]) {
+  return cached(`sand_${repeat[0]}_${repeat[1]}`, () => {
+    const size = 256;
+    const height = (x, y) => {
+      const warp = fbm2D(x * 0.03, y * 0.03, 2) * 8.0;
+      const ripple = Math.sin((x * 0.19 + y * 0.05) + warp) * 0.16;
+      const grit = (hash(x, y) - 0.5) * 0.1;
+      return 0.5 + ripple + grit;
+    };
+    const colorCanvas = rgbCanvas(size, (x, y) => {
+      const h = height(x, y);
+      const grain = (hash(x, y) - 0.5) * 16;
+      const base = 186 + (h - 0.5) * 28 + grain;
+      return [base + 14, base - 4, base - 42];
+    });
+    return {
+      map: texFrom(colorCanvas, { srgb: true, repeat }),
+      normalMap: texFrom(normalFromHeight(height, size, 2.2), { repeat }),
+      roughnessMap: texFrom(grayCanvas(size, (x, y) => 0.84 + (hash(x, y) - 0.5) * 0.14), { repeat })
+    };
+  });
+}
+
+// 4. Grass / Soil Micro-Relief for Earth meadows, hills, and woodland.
+export function getGrassSoilMaps(repeat = [18, 18]) {
+  return cached(`grass_soil_${repeat[0]}_${repeat[1]}`, () => {
+    const size = 256;
+    const height = (x, y) => {
+      const clumps = fbm2D(x * 0.07, y * 0.07, 3) * 0.35;
+      const blades = (hash(x, y) - 0.5) * 0.25;
+      return 0.4 + clumps + blades;
+    };
+    return {
+      normalMap: texFrom(normalFromHeight(height, size, 2.8), { repeat }),
+      roughnessMap: texFrom(grayCanvas(size, (x, y) => 0.82 + (fbm2D(x * 0.06, y * 0.06, 2) - 0.5) * 0.2), { repeat })
+    };
+  });
+}
+
+// 5. Tree Bark: vertical organic ridges and furrows.
+export function getBarkMaps(repeat = [2, 4]) {
+  return cached(`bark_${repeat[0]}_${repeat[1]}`, () => {
+    const size = 256;
+    const height = (x, y) => {
+      const ridge = Math.sin(x * 0.22 + fbm2D(x * 0.05, y * 0.03, 2) * 3.8) * 0.26;
+      const fiber = fbm2D(x * 0.18, y * 0.04, 3) * 0.24;
+      return 0.5 + ridge + fiber + (hash(x, y) - 0.5) * 0.08;
+    };
+    const colorCanvas = rgbCanvas(size, (x, y) => {
+      const h = height(x, y);
+      const v = 90 + (h - 0.5) * 90 + (hash(x, y) - 0.5) * 14;
+      return [v * 1.15, v * 0.92, v * 0.72];
+    });
+    return {
+      map: texFrom(colorCanvas, { srgb: true, repeat }),
+      normalMap: texFrom(normalFromHeight(height, size, 3.2), { repeat }),
+      roughnessMap: texFrom(grayCanvas(size, (x, y) => 0.9 + (hash(x, y) - 0.5) * 0.09), { repeat })
+    };
+  });
+}
+
+// 6. Foliage: organic dappled leaf clusters (neutral bright multiply map so tree tint stays intact).
+export function getFoliageMaps(repeat = [2, 2]) {
+  return cached(`foliage_${repeat[0]}_${repeat[1]}`, () => {
+    const size = 128;
+    const canvas = makeCanvas(size, size);
+    let map = null;
+    if (canvas) {
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#c8cfc2';
+      ctx.fillRect(0, 0, size, size);
+      for (let i = 0; i < 420; i++) {
+        const lx = hash(i, 3) * size;
+        const ly = hash(i, 17) * size;
+        const rx = 3 + hash(i, 29) * 6;
+        const ry = 2 + hash(i, 41) * 4;
+        const bright = 140 + Math.round(hash(i, 53) * 105);
+        ctx.fillStyle = `rgb(${Math.round(bright * 0.94)},${bright},${Math.round(bright * 0.88)})`;
+        ctx.beginPath();
+        ctx.ellipse(lx, ly, rx, ry, hash(i, 7) * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      map = texFrom(canvas, { srgb: true, repeat });
+    }
+    return {
+      map,
+      roughnessMap: texFrom(grayCanvas(size, (x, y) => 0.74 + (fbm2D(x * 0.12, y * 0.12, 2) - 0.5) * 0.2), { repeat })
+    };
+  });
+}
+
+// 7. Lunar Regolith: dusty basaltic powder with subtle micro-craters.
+export function getRegolithMaps(repeat = [64, 64]) {
+  return cached(`regolith_${repeat[0]}_${repeat[1]}`, () => {
+    const size = 256;
+    const craters = [];
+    for (let i = 0; i < 28; i++) {
+      craters.push({
+        cx: hash(i, 13) * size,
+        cy: hash(i, 37) * size,
+        r: 4 + hash(i, 71) * 16
+      });
+    }
+    const height = (x, y) => {
+      let h = 0.5 + (fbm2D(x * 0.05, y * 0.05, 3) - 0.5) * 0.22 + (hash(x, y) - 0.5) * 0.14;
+      for (const c of craters) {
+        const dx = Math.min(Math.abs(x - c.cx), size - Math.abs(x - c.cx));
+        const dy = Math.min(Math.abs(y - c.cy), size - Math.abs(y - c.cy));
+        const d = Math.hypot(dx, dy) / c.r;
+        if (d < 1.35) {
+          h -= Math.exp(-d * d * 3.8) * 0.24;
+          h += Math.exp(-Math.pow((d - 1.0) / 0.18, 2)) * 0.09;
+        }
+      }
+      return h;
+    };
+    const colorCanvas = rgbCanvas(size, (x, y) => {
+      const h = height(x, y);
+      const v = 178 + (h - 0.5) * 76 + (hash(x, y) - 0.5) * 18;
+      return [v, v, v * 0.97];
+    });
+    return {
+      map: texFrom(colorCanvas, { srgb: true, repeat }),
+      normalMap: texFrom(normalFromHeight(height, size, 2.8), { repeat }),
+      roughnessMap: texFrom(grayCanvas(size, (x, y) => 0.94 + (hash(x, y) - 0.5) * 0.06), { repeat })
+    };
+  });
+}
+
+// 8. Fractured Rock: basalt/sandstone strata and chipping for Mars boulders.
+export function getRockMaps(repeat = [2, 2]) {
+  return cached(`rock_${repeat[0]}_${repeat[1]}`, () => {
+    const size = 256;
+    const height = (x, y) => {
+      const strata = Math.sin(y * 0.11 + fbm2D(x * 0.04, y * 0.04, 2) * 3.2) * 0.16;
+      const chip = (fbm2D(x * 0.08, y * 0.08, 3) - 0.5) * 0.36;
+      return 0.5 + strata + chip + (hash(x, y) - 0.5) * 0.1;
+    };
+    const colorCanvas = rgbCanvas(size, (x, y) => {
+      const h = height(x, y);
+      const base = 170 + (h - 0.5) * 90 + (hash(x, y) - 0.5) * 16;
+      return [base + 12, base - 4, base - 16];
+    });
+    return {
+      map: texFrom(colorCanvas, { srgb: true, repeat }),
+      normalMap: texFrom(normalFromHeight(height, size, 3.0), { repeat }),
+      roughnessMap: texFrom(grayCanvas(size, (x, y) => 0.88 + (fbm2D(x * 0.06, y * 0.06, 2) - 0.5) * 0.16), { repeat })
+    };
+  });
+}
+
+// 9. Industrial Structural Steel: weld ribs, corrugated plating, brushed grain.
+export function getIndustrialMetalMaps(repeat = [4, 4]) {
+  return cached(`industrial_metal_${repeat[0]}_${repeat[1]}`, () => {
+    const size = 256;
+    const height = (x, y) => {
+      const rib = Math.sin(x * 0.1963) * 0.08;
+      const seam = (y % 64 < 2) ? -0.18 : 0;
+      const brush = (hash(x, Math.floor(y / 6)) - 0.5) * 0.05;
+      return 0.5 + rib + seam + brush;
+    };
+    const colorCanvas = rgbCanvas(size, (x, y) => {
+      const seam = (y % 64 < 2) ? 0.72 : 1.0;
+      const rib = 1.0 + Math.sin(x * 0.1963) * 0.07;
+      const brush = (hash(x, Math.floor(y / 6)) - 0.5) * 12;
+      const v = (142 * rib + brush) * seam;
+      return [v, v + 3, v + 7];
+    });
+    return {
+      map: texFrom(colorCanvas, { srgb: true, repeat }),
+      normalMap: texFrom(normalFromHeight(height, size, 2.4), { repeat }),
+      roughnessMap: texFrom(grayCanvas(size, (x, y) => 0.42 + (fbm2D(x * 0.05, y * 0.05, 2) - 0.5) * 0.22), { repeat })
+    };
+  });
+}
+
+// 10. Architectural Skyscraper Curtain-Wall Facade (daylight glass + concrete mullions).
+export function getFacadeMaps(cols = 2, rows = 4) {
+  return cached(`facade_${cols}_${rows}`, () => {
+    const w = 64 * cols;
+    const h = 64 * rows;
+    const colorCanvas = makeCanvas(w, h);
+    const heightCanvas = makeCanvas(w, h);
+    const roughCanvas = makeCanvas(w, h);
+    if (!colorCanvas || !heightCanvas || !roughCanvas) {
+      return { map: null, normalMap: null, roughnessMap: null };
+    }
+    const cg = colorCanvas.getContext('2d');
+    const hg = heightCanvas.getContext('2d');
+    const rg = roughCanvas.getContext('2d');
+
+    cg.fillStyle = '#8b949e';
+    cg.fillRect(0, 0, w, h);
+    hg.fillStyle = '#b0b0b0';
+    hg.fillRect(0, 0, w, h);
+    rg.fillStyle = '#cfcfcf';
+    rg.fillRect(0, 0, w, h);
+
+    for (let y = 0; y < rows * 8; y++) {
+      for (let x = 0; x < cols * 8; x++) {
+        const shade = Math.round(62 + hash(x + cols * 7, y + rows * 13) * 44);
+        cg.fillStyle = `rgb(${shade},${shade + 16},${shade + 32})`;
+        cg.fillRect(x * 8 + 1.5, y * 8 + 2, 5, 4.5);
+        hg.fillStyle = '#555555';
+        hg.fillRect(x * 8 + 1.5, y * 8 + 2, 5, 4.5);
+        rg.fillStyle = '#242424';
+        rg.fillRect(x * 8 + 1.5, y * 8 + 2, 5, 4.5);
+      }
+    }
+    // Convert height canvas directly to tangent-space normal map.
+    const src = hg.getImageData(0, 0, w, h).data;
+    const nCanvas = makeCanvas(w, h);
+    const nCtx = nCanvas.getContext('2d');
+    const nImg = nCtx.createImageData(w, h);
+    const samp = (px, py) => src[(((py + h) % h) * w + ((px + w) % w)) * 4] / 255;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const dx = (samp(x + 1, y) - samp(x - 1, y)) * 2.2;
+        const dy = (samp(x, y + 1) - samp(x, y - 1)) * 2.2;
+        const len = Math.hypot(dx, dy, 1);
+        const i = (y * w + x) * 4;
+        nImg.data[i] = ((-dx / len) * 0.5 + 0.5) * 255;
+        nImg.data[i + 1] = ((-dy / len) * 0.5 + 0.5) * 255;
+        nImg.data[i + 2] = ((1 / len) * 0.5 + 0.5) * 255;
+        nImg.data[i + 3] = 255;
+      }
+    }
+    nCtx.putImageData(nImg, 0, 0);
+    return {
+      map: texFrom(colorCanvas, { srgb: true, repeat: [1, 1], anisotropy: 8 }),
+      normalMap: texFrom(nCanvas, { repeat: [1, 1], anisotropy: 8 }),
+      roughnessMap: texFrom(roughCanvas, { repeat: [1, 1], anisotropy: 8 })
+    };
+  });
+}
+
+// 11. Automotive Metallic-Flake Clearcoat Paint (clean shutlines, livery stripe, NO rivets).
+export function getCarPaintMaps(paintHex, accentHex = 0xffffff, liveryIndex = 0) {
+  return cached(`carpaint_${paintHex}_${accentHex}_${liveryIndex}`, () => {
+    const size = 256;
+    const base = new THREE.Color(paintHex);
+    const accent = new THREE.Color(accentHex);
+    const br = Math.round(base.r * 255);
+    const bg = Math.round(base.g * 255);
+    const bb = Math.round(base.b * 255);
+    const ar = Math.round(accent.r * 255);
+    const ag = Math.round(accent.g * 255);
+    const ab = Math.round(accent.b * 255);
+
+    const canvas = makeCanvas(size, size);
+    let map = null;
+    if (canvas) {
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = `rgb(${br},${bg},${bb})`;
+      ctx.fillRect(0, 0, size, size);
+
+      // Subtle metallic flake micro-sparkle
+      for (let i = 0; i < 3200; i++) {
+        const x = hash(i, 19) * size;
+        const y = hash(i, 43) * size;
+        const bright = hash(i, 7) > 0.5 ? 255 : 0;
+        const a = 0.03 + hash(i, 61) * 0.045;
+        ctx.fillStyle = `rgba(${bright},${bright},${bright},${a})`;
+        ctx.fillRect(x, y, 1, 1);
+      }
+
+      // Model-specific subtle racing stripe / carbon accent livery
+      if (liveryIndex === 0) {
+        ctx.fillStyle = `rgba(${ar},${ag},${ab},0.22)`;
+        ctx.fillRect(size * 0.45, 0, size * 0.1, size);
+      } else if (liveryIndex === 1) {
+        ctx.fillStyle = `rgba(${ar},${ag},${ab},0.28)`;
+        ctx.fillRect(size * 0.41, 0, size * 0.055, size);
+        ctx.fillRect(size * 0.535, 0, size * 0.055, size);
+      } else {
+        ctx.fillStyle = 'rgba(20,24,30,0.22)';
+        ctx.fillRect(size * 0.46, 0, size * 0.08, size);
+        ctx.fillStyle = `rgba(${ar},${ag},${ab},0.35)`;
+        ctx.fillRect(size * 0.45, 0, size * 0.012, size);
+        ctx.fillRect(size * 0.538, 0, size * 0.012, size);
+      }
+
+      // Clean automotive door/hood/trunk panel shutlines (no rivets!)
+      ctx.strokeStyle = 'rgba(10,12,16,0.34)';
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(0, 64); ctx.lineTo(size, 64);
+      ctx.moveTo(0, 192); ctx.lineTo(size, 192);
+      ctx.moveTo(128, 0); ctx.lineTo(128, size);
+      ctx.stroke();
+
+      // Very light lower-body road dust gradient
+      const dust = ctx.createLinearGradient(0, size * 0.72, 0, size);
+      dust.addColorStop(0, 'rgba(120,108,92,0)');
+      dust.addColorStop(1, 'rgba(120,108,92,0.12)');
+      ctx.fillStyle = dust;
+      ctx.fillRect(0, size * 0.72, size, size * 0.28);
+
+      map = texFrom(canvas, { srgb: true, repeat: [1, 1], anisotropy: 8 });
+    }
+
+    const height = (x, y) => {
+      const shut = (Math.abs(y - 64) < 1.2 || Math.abs(y - 192) < 1.2 || Math.abs(x - 128) < 1.2) ? -0.18 : 0;
+      const flake = (hash(x, y) - 0.5) * 0.025;
+      return 0.5 + shut + flake;
+    };
+    return {
+      map,
+      normalMap: texFrom(normalFromHeight(height, size, 1.4), { repeat: [1, 1] }),
+      roughnessMap: texFrom(grayCanvas(size, (x, y) => 0.16 + (y / size) * 0.06 + (hash(x, y) - 0.5) * 0.04), { repeat: [1, 1] })
+    };
+  });
+}
+
+// 12. Low-Profile Performance Tire Tread & Sidewall.
+export function getCarTireMaps() {
+  return cached('car_tire', () => {
+    const size = 256;
+    const height = (x, y) => {
+      const channel = (x % 48) < 6 ? -0.28 : 0;
+      const diag = ((Math.floor((y + x * 0.4) / 22)) % 2 === 0 && (x % 48) >= 6) ? 0.16 : -0.06;
+      const siping = ((y % 22) < 2) ? -0.14 : 0;
+      return 0.5 + channel + diag + siping + (hash(x, y) - 0.5) * 0.03;
+    };
+    const colorCanvas = rgbCanvas(size, (x, y) => {
+      const h = height(x, y);
+      const v = 18 + (h - 0.5) * 26 + (hash(x, y) - 0.5) * 6;
+      return [v, v, v + 2];
+    });
+    return {
+      map: texFrom(colorCanvas, { srgb: true, repeat: [1, 2] }),
+      normalMap: texFrom(normalFromHeight(height, size, 3.0), { repeat: [1, 2] }),
+      roughnessMap: texFrom(grayCanvas(size, (x, y) => 0.78 + (hash(x, y) - 0.5) * 0.14), { repeat: [1, 2] })
+    };
+  });
+}
+
+// 13. Cross-Drilled Ventilated Steel Brake Rotor.
+export function getBrakeRotorMaps() {
+  return cached('brake_rotor', () => {
+    const size = 128;
+    const cx = size * 0.5;
+    const cy = size * 0.5;
+    const height = (x, y) => {
+      const r = Math.hypot(x - cx, y - cy);
+      const groove = Math.sin(r * 1.1) * 0.05;
+      const ang = Math.atan2(y - cy, x - cx);
+      const holeRing = Math.abs(r - 34) < 3 || Math.abs(r - 48) < 3;
+      const holeAng = Math.abs(((ang * 12 / (Math.PI * 2)) % 1 + 1) % 1 - 0.5) < 0.09;
+      return 0.55 + groove + (holeRing && holeAng ? -0.35 : 0);
+    };
+    const colorCanvas = rgbCanvas(size, (x, y) => {
+      const h = height(x, y);
+      if (h < 0.35) return [24, 24, 28];
+      const v = 135 + (h - 0.55) * 90 + (hash(x, y) - 0.5) * 14;
+      return [v, v, v + 5];
+    });
+    return {
+      map: texFrom(colorCanvas, { srgb: true, repeat: [1, 1] }),
+      normalMap: texFrom(normalFromHeight(height, size, 2.5), { repeat: [1, 1] })
+    };
+  });
+}
+
+// 14. LED DRL Headlight Optics Map.
+export function getHeadlightMap() {
+  return cached('headlight', () => {
+    const canvas = makeCanvas(128, 64);
+    if (!canvas) return null;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#0d141c';
+    ctx.fillRect(0, 0, 128, 64);
+    // Bright crisp DRL strip
+    ctx.fillStyle = '#f0fbff';
+    ctx.fillRect(8, 12, 112, 10);
+    // Twin projector lenses
+    for (const px of [38, 90]) {
+      const g = ctx.createRadialGradient(px, 40, 2, px, 40, 18);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.5, '#aee8ff');
+      g.addColorStop(1, '#0d141c');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(px, 40, 18, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return texFrom(canvas, { srgb: true, repeat: [1, 1] });
+  });
+}
+
+// 15. LED Signature Taillight Optics Map.
+export function getTaillightMap() {
+  return cached('taillight', () => {
+    const canvas = makeCanvas(128, 64);
+    if (!canvas) return null;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#180406';
+    ctx.fillRect(0, 0, 128, 64);
+    const bar = ctx.createLinearGradient(0, 14, 0, 50);
+    bar.addColorStop(0, '#ff1f2d');
+    bar.addColorStop(0.5, '#ff7362');
+    bar.addColorStop(1, '#b80010');
+    ctx.fillStyle = bar;
+    ctx.fillRect(6, 16, 116, 12);
+    for (let x = 14; x < 114; x += 22) {
+      ctx.fillStyle = '#ff3846';
+      ctx.fillRect(x, 34, 14, 16);
+    }
+    return texFrom(canvas, { srgb: true, repeat: [1, 1] });
+  });
+}
+
+// 16. Perforated Leather / Alcantara Interior.
+export function getLeatherInteriorMaps() {
+  return cached('leather_interior', () => {
+    const size = 128;
+    const height = (x, y) => {
+      const perf = (x % 8 === 4 && y % 8 === 4) ? -0.22 : 0;
+      const grain = (fbm2D(x * 0.25, y * 0.25, 2) - 0.5) * 0.1;
+      return 0.5 + perf + grain;
+    };
+    const colorCanvas = rgbCanvas(size, (x, y) => {
+      const perf = (x % 8 === 4 && y % 8 === 4) ? 0.55 : 1.0;
+      const v = (36 + (fbm2D(x * 0.2, y * 0.2, 2) - 0.5) * 14) * perf;
+      return [v, v + 1, v + 4];
+    });
+    return {
+      map: texFrom(colorCanvas, { srgb: true, repeat: [2, 2] }),
+      normalMap: texFrom(normalFromHeight(height, size, 1.8), { repeat: [2, 2] }),
+      roughnessMap: texFrom(grayCanvas(size, (x, y) => 0.68 + (hash(x, y) - 0.5) * 0.12), { repeat: [2, 2] })
+    };
+  });
+}

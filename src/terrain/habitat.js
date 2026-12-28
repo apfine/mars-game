@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { getPanelMaps, getIndustrialMetalMaps } from '../effects/realism.js';
 
 // Procedural Mars outpost modelled on the reference render: white panelled drum modules with ribbed
 // roofs, hex tunnels, a geodesic dome, a vaulted greenhouse, three tapered habitat pods, solar fields,
@@ -53,14 +54,16 @@ let _cachedMaterials = null;
 function makeMaterials() {
   if (_cachedMaterials) return _cachedMaterials;
   const tex = panelTexture();
+  const panelMaps = getPanelMaps();
+  const metalMaps = getIndustrialMetalMaps([2, 2]);
   _cachedMaterials = {
-    hull: new THREE.MeshStandardMaterial({ map: tex, roughness: 0.62, metalness: 0.12 }),
-    hullDark: new THREE.MeshStandardMaterial({ color: 0x8c8780, roughness: 0.6, metalness: 0.3 }),
-    metal: new THREE.MeshStandardMaterial({ color: 0x2a2c31, roughness: 0.45, metalness: 0.85 }),
-    alu: new THREE.MeshStandardMaterial({ color: 0xb9b5ae, roughness: 0.4, metalness: 0.9 }),
+    hull: new THREE.MeshStandardMaterial({ map: tex, normalMap: panelMaps.normalMap, normalScale: new THREE.Vector2(0.45, 0.45), roughnessMap: panelMaps.roughnessMap, roughness: 0.62, metalness: 0.12 }),
+    hullDark: new THREE.MeshStandardMaterial({ color: 0x8c8780, normalMap: panelMaps.normalMap, normalScale: new THREE.Vector2(0.5, 0.5), roughnessMap: panelMaps.roughnessMap, roughness: 0.6, metalness: 0.3 }),
+    metal: new THREE.MeshStandardMaterial({ color: 0x3b3f46, map: metalMaps.map, normalMap: metalMaps.normalMap, roughnessMap: metalMaps.roughnessMap, roughness: 0.45, metalness: 0.85 }),
+    alu: new THREE.MeshStandardMaterial({ color: 0xb9b5ae, normalMap: metalMaps.normalMap, roughnessMap: metalMaps.roughnessMap, roughness: 0.4, metalness: 0.9 }),
     glass: new THREE.MeshStandardMaterial({ color: 0xdfe9ee, roughness: 0.15, metalness: 0.2, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false }),
     solar: new THREE.MeshStandardMaterial({ map: solarTexture(), roughness: 0.25, metalness: 0.8 }),
-    tank: new THREE.MeshStandardMaterial({ color: 0x5f7d5a, roughness: 0.5, metalness: 0.3 }),
+    tank: new THREE.MeshStandardMaterial({ color: 0x5f7d5a, normalMap: panelMaps.normalMap, roughnessMap: panelMaps.roughnessMap, roughness: 0.5, metalness: 0.3 }),
     window: new THREE.MeshBasicMaterial({ color: 0xffd9a0 }),
     rib: new THREE.MeshStandardMaterial({ color: 0xf1efe9, roughness: 0.5, metalness: 0.3 }),
     crop: new THREE.MeshStandardMaterial({ color: 0x4f8a45, roughness: 0.9 }),

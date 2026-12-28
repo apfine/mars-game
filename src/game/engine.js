@@ -161,7 +161,7 @@ export class MarsGameEngine {
       65,
       window.innerWidth / window.innerHeight,
       0.25,
-      2500
+      25000
     );
   }
 
@@ -842,11 +842,17 @@ export class MarsGameEngine {
 
   applyFlightCameraClip() {
     const profile = PLANET_PROFILES[this.missionPhysics.planetId] || PLANET_PROFILES.mars;
+    const targetId = this.missionPhysics.transferTarget || this.missionPhysics.destination;
+    const targetProfile = (targetId && PLANET_PROFILES[targetId]) ? PLANET_PROFILES[targetId] : null;
+    const maxRadius = Math.max(profile.radius, targetProfile?.radius || 0);
+    const maxEntry = Math.max(profile.entryAltitude, targetProfile?.entryAltitude || 0);
     const horizon = Math.sqrt(2 * profile.radius * Math.max(profile.entryAltitude, 100000));
-    let far = 8000000;
+    let far = Math.max(20000000, 2.5 * (maxRadius + maxEntry));
     if (!profile.landable && profile.surfaceType !== 'black-hole') {
-      far = Math.max(8000000, horizon * 2.4);
-      if (profile.id === 'saturn' || profile.id === 'uranus') far = Math.max(far, 50000000);
+      far = Math.max(far, horizon * 2.4);
+      if (profile.id === 'saturn' || profile.id === 'uranus' || targetProfile?.id === 'saturn' || targetProfile?.id === 'uranus') {
+        far = Math.max(far, 50000000);
+      }
     }
     this.camera.near = 0.4;
     this.camera.far = far;
@@ -1034,8 +1040,8 @@ export class MarsGameEngine {
 
       this.audio.update({ speedKmh: 0, isNitroActive: false, onGroundCount: 0 });
     } else if (this.mode === 'roadster') {
-      this.camera.near = 0.22;
-      this.camera.far = 8000;
+      this.camera.near = 0.25;
+      this.camera.far = 40000;
       this.camera.updateProjectionMatrix();
       this.cameraController.initialized = false;
 
@@ -1055,8 +1061,8 @@ export class MarsGameEngine {
       if (roverTitle) roverTitle.textContent = this.activeCar?.name?.toUpperCase() || 'FLYING ROADSTER';
     } else {
       // 'rover' or 'walking'
-      this.camera.near = 0.22;
-      this.camera.far = 3200;
+      this.camera.near = 0.25;
+      this.camera.far = 25000;
       this.camera.updateProjectionMatrix();
       this.cameraController.initialized = false;
 

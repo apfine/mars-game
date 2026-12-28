@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getMarsHeight } from './noise.js';
+import { getConcreteMaps } from '../effects/realism.js';
 
 // A local, moving ocean patch. Coordinates and time are metres and seconds.
 // The narrow, fixed landing raft is the only safe ground in this local patch.
@@ -112,25 +113,83 @@ const vertexShader = `
 `;
 
 const fragmentShader = `
+  uniform float uTime;
   uniform vec3 uLightDirection;
   varying vec3 vWorldPosition;
   varying vec3 vWorldNormal;
   varying float vFoam;
 
+  float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+
+  float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash12(i);
+    float b = hash12(i + vec2(1.0, 0.0));
+    float c = hash12(i + vec2(0.0, 1.0));
+    float d = hash12(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  }
+
+  float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+    for (int i = 0; i < 4; i++) {
+      v += a * vnoise(p);
+      p = rot * p * 2.03 + vec2(17.1, 31.7);
+      a *= 0.5;
+    }
+    return v;
+  }
+
   void main() {
-    vec3 normal = normalize(vWorldNormal);
-    vec3 view = normalize(cameraPosition - vWorldPosition);
+    vec3 viewVec = cameraPosition - vWorldPosition;
+    float camDist = length(viewVec);
+    vec3 view = viewVec / max(camDist, 0.001);
     vec3 light = normalize(uLightDirection);
+
+    // Distance-faded multi-octave procedural noise micro-waves & capillary ripples
+    float detailFade = 1.0 - smoothstep(180.0, 4200.0, camDist);
+    vec2 p1 = vWorldPosition.xz * 0.018 + vec2(uTime * 0.22, uTime * 0.14);
+    vec2 p2 = vWorldPosition.xz * 0.047 - vec2(uTime * 0.19, -uTime * 0.27);
+    float n0 = fbm(p1) * 0.6 + fbm(p2) * 0.4;
+    float nx = fbm(p1 + vec2(0.35, 0.0)) * 0.6 + fbm(p2 + vec2(0.35, 0.0)) * 0.4;
+    float nz = fbm(p1 + vec2(0.0, 0.35)) * 0.6 + fbm(p2 + vec2(0.0, 0.35)) * 0.4;
+    vec3 ripplePerturb = vec3((n0 - nx) * 1.15, 0.0, (n0 - nz) * 1.15) * detailFade;
+
+    vec3 normal = normalize(vWorldNormal + ripplePerturb);
     float diffuse = max(dot(normal, light), 0.0);
-    float fresnel = pow(1.0 - max(dot(normal, view), 0.0), 3.0);
-    vec3 halfVector = normalize(light + view);
-    float glitter = pow(max(dot(normal, halfVector), 0.0), 90.0);
-    vec3 deep = vec3(0.012, 0.052, 0.069);
-    vec3 lit = vec3(0.038, 0.14, 0.17);
-    vec3 color = mix(deep, lit, diffuse * 0.8);
-    color += vec3(0.12, 0.17, 0.20) * fresnel;
-    color += vec3(0.57, 0.64, 0.66) * glitter * 0.75;
-    color = mix(color, vec3(0.25, 0.31, 0.32), vFoam * 0.27);
+
+    // Physical Schlick Fresnel reflection of Miller's overcast teal-silver sky
+    float ndotv = max(dot(normal, view), 0.0);
+    float fresnel = 0.02 + 0.98 * pow(1.0 - ndotv, 5.0);
+    vec3 reflDir = reflect(-view, normal);
+    float skyGrad = clamp(reflDir.y * 1.4, 0.0, 1.0);
+    vec3 skyHorizon = vec3(0.46, 0.56, 0.58);
+    vec3 skyZenith = vec3(0.14, 0.22, 0.27);
+    vec3 reflectedSky = mix(skyHorizon, skyZenith, pow(skyGrad, 0.65));
+
+    // Gargantua / solar specular path reflection
+    float glitter = pow(max(dot(reflDir, light), 0.0), 160.0);
+    float sheen = pow(max(dot(reflDir, light), 0.0), 18.0);
+
+    vec3 deep = vec3(0.012, 0.048, 0.064);
+    vec3 lit = vec3(0.036, 0.135, 0.165);
+    vec3 waterBody = mix(deep, lit, diffuse * 0.8 + n0 * 0.18);
+    vec3 color = mix(waterBody, reflectedSky, clamp(fresnel * 0.92, 0.0, 0.95));
+    color += vec3(0.85, 0.90, 0.92) * (glitter * 1.35 + sheen * 0.12);
+
+    // Procedural noisy foam streaks & whitecaps driven by wave steepness/crest height
+    float foamNoise = fbm(vWorldPosition.xz * 0.035 + vec2(uTime * 0.18, -uTime * 0.11));
+    float foamMask = clamp(vFoam * smoothstep(0.32, 0.72, foamNoise) * 1.45, 0.0, 1.0);
+    color = mix(color, vec3(0.62, 0.70, 0.72), foamMask * 0.65);
+
     gl_FragColor = vec4(color, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -139,7 +198,7 @@ const fragmentShader = `
 
 /** Creates the moving ocean and a distinct landing raft. */
 export function createMillerOcean(scene, options = {}) {
-  const size = options.size ?? 12000;
+  const size = options.size ?? 28000;
   const segments = options.segments ?? 256;
   const group = new THREE.Group();
   group.name = 'Miller Ocean and Landing Apron';
@@ -161,8 +220,17 @@ export function createMillerOcean(scene, options = {}) {
   ocean.frustumCulled = false;
   group.add(ocean);
 
+  const concreteMaps = getConcreteMaps([6, 6]);
   const apronGeometry = new THREE.CylinderGeometry(125, 125, 3, 96);
-  const apronMaterial = new THREE.MeshStandardMaterial({ color: 0x222a2c, roughness: 0.83, metalness: 0.25 });
+  const apronMaterial = new THREE.MeshStandardMaterial({
+    color: 0x3b4447,
+    map: concreteMaps.map,
+    normalMap: concreteMaps.normalMap,
+    normalScale: new THREE.Vector2(0.8, 0.8),
+    roughnessMap: concreteMaps.roughnessMap,
+    roughness: 0.85,
+    metalness: 0.18
+  });
   const apron = new THREE.Mesh(apronGeometry, apronMaterial);
   apron.name = 'Miller Landing Raft';
   apron.position.set(MILLER_PAD_X, MILLER_PAD_Y - 1.6, MILLER_PAD_Z);

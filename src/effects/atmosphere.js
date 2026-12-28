@@ -452,13 +452,13 @@ export class MarsAtmosphere {
   createDistantMountains() {
     // 360-degree distant Martian mountain silhouettes (Olympus Mons caldera peak and crater rims)
     const segs = 120;
-    const radius = 820.0;
+    const radius = 6500.0;
     const geo = new THREE.BufferGeometry();
     const positions = [];
 
     const ridge = (t) => {
-      const base = 30.0 + Math.sin(t * 3.0) * 18.0 + Math.pow(Math.max(0, Math.cos(t - 0.78)), 4.0) * 90.0;
-      const jag = Math.sin(t * 23.0 + 1.3) * 4.5 + Math.sin(t * 47.0) * 2.4 + Math.sin(t * 91.0 + 2.0) * 1.2;
+      const base = 180.0 + Math.sin(t * 3.0) * 110.0 + Math.pow(Math.max(0, Math.cos(t - 0.78)), 4.0) * 520.0;
+      const jag = Math.sin(t * 23.0 + 1.3) * 28.0 + Math.sin(t * 47.0) * 15.0 + Math.sin(t * 91.0 + 2.0) * 8.0;
       return base + jag;
     };
 
@@ -473,8 +473,8 @@ export class MarsAtmosphere {
       const x2 = Math.cos(theta2) * radius;
       const z2 = Math.sin(theta2) * radius;
 
-      positions.push(x1, -15, z1, x1, h1, z1, x2, h2, z2);
-      positions.push(x1, -15, z1, x2, h2, z2, x2, -15, z2);
+      positions.push(x1, -60, z1, x1, h1, z1, x2, h2, z2);
+      positions.push(x1, -60, z1, x2, h2, z2, x2, -60, z2);
     }
 
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -498,7 +498,7 @@ export class MarsAtmosphere {
         uniform vec3 uPeak;
         varying float vY;
         void main() {
-          float t = smoothstep(-5.0, 120.0, vY);
+          float t = smoothstep(-20.0, 750.0, vY);
           gl_FragColor = vec4(mix(uHaze, uPeak, t * 0.7), 1.0);
           #include <colorspace_fragment>
         }

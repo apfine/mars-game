@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getFacadeMaps } from '../effects/realism.js';
 
 // Procedural Earth cities: instanced towers with lit-window textures, street
 // grids and a few landmark spires. Inland of the Starbase coast, so they read
@@ -50,8 +51,15 @@ export function buildEarthCities({ padCoords, padGroundY, surfaceHeight, coastDi
   const meshes = classes.map((cls) => {
     const geo = new THREE.BoxGeometry(1, 1, 1);
     geo.translate(0, 0.5, 0);
+    const facade = getFacadeMaps(cls.cols, cls.rows);
     const mat = new THREE.MeshStandardMaterial({
-      color: 0x9aa3ad, roughness: 0.38, metalness: 0.55,
+      color: 0xd0d6dd,
+      map: facade.map,
+      normalMap: facade.normalMap,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughnessMap: facade.roughnessMap,
+      roughness: 0.45,
+      metalness: 0.52,
       emissive: 0xffffff, emissiveMap: windowTexture(cls.cols, cls.rows, cls.warm),
       emissiveIntensity: 0.55
     });

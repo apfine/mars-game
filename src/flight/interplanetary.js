@@ -6,6 +6,7 @@ import { earthSurfaceHeight, earthCoastDistance, EARTH_RADIUS } from '../terrain
 import { buildEarthCities } from '../terrain/earthCities.js';
 import { STARBASE_LAYOUT as L } from './starbaseLayout.js';
 import { createProceduralEarthTexture, createProceduralMarsTexture } from '../effects/postLaunchSpace.js';
+import { getConcreteMaps, getSandMaps, getGrassSoilMaps, getBarkMaps, getFoliageMaps } from '../effects/realism.js';
 
 // ---------------------------------------------------------------------------
 // Interplanetary stage, Earth, the Moon, satellite constellations and the
@@ -17,7 +18,7 @@ import { createProceduralEarthTexture, createProceduralMarsTexture } from '../ef
 // physics with the Earth profile (gravity 9.81 m/s², 1.225 kg/m³ atmosphere).
 // ---------------------------------------------------------------------------
 
-import { AU, SCENE_AU, SOLAR_BODIES, createTransfer, sampleTransfer, orbitalRate, sceneRadius } from './orbitalMechanics.js';
+import { AU, SCENE_AU, SOLAR_BODIES, createTransfer, sampleTransfer, orbitalRate, sceneRadius, computeContinuousTransferBodyScale } from './orbitalMechanics.js';
 import { transferKind, wormholeTransit } from './relativity.js';
 
 const EARTH_RADIUS_SCENE = 26000;
@@ -914,26 +915,141 @@ export class InterplanetaryJourney {
     this.earthSurface.visible = false;
     this.scene.add(this.earthSurface);
 
-    // Realistic carved circular ocean body with spherical planetary curvature
+    // Realistic carved circular ocean body with spherical planetary curvature,
+    // animated directional waves, procedural FBM noise ripples, and Schlick Fresnel reflections.
     const oceanMat = new THREE.MeshStandardMaterial({
-      map: makeOceanTexture(),
-      color: 0x719eb2,
-      roughness: 0.15,
-      metalness: 0.02,
-      envMapIntensity: 1.25,
+      color: 0x1e6080,
+      roughness: 0.12,
+      metalness: 0.08,
+      envMapIntensity: 1.5,
       transparent: true,
-      opacity: 0.95
+      opacity: 0.96
     });
     oceanMat.onBeforeCompile = shader => {
+      shader.uniforms.uTime = { value: 0 };
+      shader.uniforms.uSunDir = { value: new THREE.Vector3(0.5, 0.65, 0.45).normalize() };
+      shader.uniforms.uSkyZenith = { value: new THREE.Color(0x2f6fd0) };
+      shader.uniforms.uSkyHorizon = { value: new THREE.Color(0xbcd8f0) };
+      oceanMat.userData.shader = shader;
+
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec2 vEarthLocalXZ;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEarthLocalXZ = position.xz;');
+        .replace('#include <common>', `#include <common>
+          uniform float uTime;
+          varying vec2 vEarthLocalXZ;
+          varying vec3 vEarthWorldPos;
+          varying vec2 vWaveSlope;
+          varying float vWaveCrest;`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vEarthLocalXZ = position.xz;
+          float vCoast = 2300.0 + sin(position.z * 0.00045) * 650.0
+            + sin(position.z * 0.0013) * 170.0 - position.x;
+          float shoreAtten = smoothstep(0.0, -45.0, vCoast);
+          float farAtten = 1.0 - smoothstep(14000.0, 48000.0, length(position.xz));
+          float waveMask = shoreAtten * farAtten;
+          float p1 = dot(position.xz, vec2(0.042, 0.018)) - uTime * 1.15;
+          float p2 = dot(position.xz, vec2(-0.025, 0.056)) - uTime * 1.45;
+          float p3 = dot(position.xz, vec2(0.089, -0.041)) - uTime * 1.85;
+          float p4 = dot(position.xz, vec2(-0.064, -0.072)) - uTime * 2.15;
+          float h = (sin(p1) * 0.95 + sin(p2) * 0.55 + sin(p3) * 0.28 + sin(p4) * 0.16) * waveMask;
+          transformed.y += h;
+          float sx = (cos(p1) * 0.042 * 0.95 - cos(p2) * 0.025 * 0.55 + cos(p3) * 0.089 * 0.28 - cos(p4) * 0.064 * 0.16) * waveMask;
+          float sz = (cos(p1) * 0.018 * 0.95 + cos(p2) * 0.056 * 0.55 - cos(p3) * 0.041 * 0.28 - cos(p4) * 0.072 * 0.16) * waveMask;
+          vWaveSlope = vec2(sx, sz);
+          vWaveCrest = clamp(h * 0.55 + 0.2, 0.0, 1.0);`)
+        .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
+          vEarthWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
+
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec2 vEarthLocalXZ;')
+        .replace('#include <common>', `#include <common>
+          uniform float uTime;
+          uniform vec3 uSunDir;
+          uniform vec3 uSkyZenith;
+          uniform vec3 uSkyHorizon;
+          varying vec2 vEarthLocalXZ;
+          varying vec3 vEarthWorldPos;
+          varying vec2 vWaveSlope;
+          varying float vWaveCrest;
+
+          float wHash(vec2 p) {
+            vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+            p3 += dot(p3, p3.yzx + 33.33);
+            return fract((p3.x + p3.y) * p3.z);
+          }
+          float wNoise(vec2 p) {
+            vec2 i = floor(p);
+            vec2 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix(
+              mix(wHash(i), wHash(i + vec2(1.0, 0.0)), f.x),
+              mix(wHash(i + vec2(0.0, 1.0)), wHash(i + vec2(1.0, 1.0)), f.x),
+              f.y
+            );
+          }
+          float wFbm(vec2 p) {
+            float v = 0.0;
+            float a = 0.5;
+            mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+            for (int i = 0; i < 3; i++) {
+              v += a * wNoise(p);
+              p = rot * p * 2.05 + vec2(13.1, 29.7);
+              a *= 0.5;
+            }
+            return v;
+          }`)
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
           float coast = 2300.0 + sin(vEarthLocalXZ.y * 0.00045) * 650.0
             + sin(vEarthLocalXZ.y * 0.0013) * 170.0 - vEarthLocalXZ.x;
-          if (coast >= 0.0) discard;`);
+          if (coast >= 0.0) discard;`)
+        .replace('#include <dithering_fragment>', `
+          {
+            vec3 viewVec = cameraPosition - vEarthWorldPos;
+            float camDist = length(viewVec);
+            vec3 V = viewVec / max(camDist, 0.001);
+            float detailFade = 1.0 - smoothstep(1200.0, 18000.0, camDist);
+
+            vec2 uvA = vEarthLocalXZ * 0.045 + vec2(uTime * 0.28, uTime * 0.16);
+            vec2 uvB = vEarthLocalXZ * 0.11 - vec2(uTime * 0.22, -uTime * 0.31);
+            float n0 = wFbm(uvA) * 0.58 + wFbm(uvB) * 0.42;
+            float nx = wFbm(uvA + vec2(0.28, 0.0)) * 0.58 + wFbm(uvB + vec2(0.28, 0.0)) * 0.42;
+            float nz = wFbm(uvA + vec2(0.0, 0.28)) * 0.58 + wFbm(uvB + vec2(0.0, 0.28)) * 0.42;
+
+            vec2 capUv = vEarthLocalXZ * 0.38 + vec2(-uTime * 0.45, uTime * 0.35);
+            float c0 = wNoise(capUv);
+            float cx = wNoise(capUv + vec2(0.35, 0.0));
+            float cz = wNoise(capUv + vec2(0.0, 0.35));
+
+            vec3 rippleGrad = vec3((n0 - nx) * 0.95 + (c0 - cx) * 0.28, 0.0, (n0 - nz) * 0.95 + (c0 - cz) * 0.28) * detailFade;
+            vec3 N = normalize(vec3(-vWaveSlope.x * 1.4, 1.0, -vWaveSlope.y * 1.4) + rippleGrad);
+
+            float depthT = clamp(-coast / 180.0, 0.0, 1.0);
+            vec3 shallowCol = vec3(0.06, 0.34, 0.42);
+            vec3 deepCol = vec3(0.012, 0.075, 0.16);
+            vec3 waterCol = mix(shallowCol, deepCol, depthT) * (0.85 + 0.3 * n0);
+
+            float ndotv = max(dot(N, V), 0.0);
+            float fresnel = 0.02 + 0.98 * pow(1.0 - ndotv, 5.0);
+            vec3 R = reflect(-V, N);
+            float skyT = clamp(R.y * 1.6, 0.0, 1.0);
+            vec3 skyRefl = mix(uSkyHorizon, uSkyZenith, pow(skyT, 0.65));
+
+            vec3 sunDir = normalize(uSunDir);
+            float sunGlint = pow(max(dot(R, sunDir), 0.0), 180.0) * 1.6;
+            float sunSheen = pow(max(dot(R, sunDir), 0.0), 22.0) * 0.16;
+
+            vec3 oceanFinal = mix(waterCol, skyRefl, clamp(fresnel * 0.88, 0.0, 0.94));
+            oceanFinal += vec3(1.0, 0.96, 0.88) * (sunGlint + sunSheen);
+
+            // Shoreline surf foam + open-ocean crest whitecaps
+            float surfBand = 1.0 - smoothstep(0.0, 62.0, -coast);
+            float surfWave = 0.5 + 0.5 * sin(coast * 0.22 + uTime * 2.4 + n0 * 4.5);
+            float surfFoam = surfBand * smoothstep(0.35, 0.78, surfWave * (0.6 + 0.6 * n0));
+            float crestFoam = smoothstep(0.68, 0.96, vWaveCrest * n0) * 0.35;
+            float foam = clamp(surfFoam * 0.8 + crestFoam, 0.0, 1.0);
+            oceanFinal = mix(oceanFinal, vec3(0.84, 0.91, 0.94), foam);
+
+            gl_FragColor.rgb = oceanFinal;
+          }
+          #include <dithering_fragment>`);
     };
     // Entry is still hundreds of kilometres downrange at 15–20 km altitude.
     // Keep the curved ocean beyond the visible horizon throughout descent.
@@ -955,8 +1071,12 @@ export class InterplanetaryJourney {
     this.earthOceanMat = oceanMat;
 
     // Carved coastal Earth peninsula with realistic 3D relief, bluffs, rolling hills, and planetary curvature
+    const grassSoilMaps = getGrassSoilMaps([24, 24]);
     const groundMat = new THREE.MeshStandardMaterial({
       map: makeGrassTexture(),
+      normalMap: grassSoilMaps.normalMap,
+      normalScale: new THREE.Vector2(0.7, 0.7),
+      roughnessMap: grassSoilMaps.roughnessMap,
       color: 0xffffff,
       vertexColors: true,
       roughness: 0.88,
@@ -1040,9 +1160,13 @@ export class InterplanetaryJourney {
     this.earthNearGround = nearGround;
 
     // Sandy coastal ring makes the land/ocean boundary read as a beach
+    const sandMaps = getSandMaps([30, 30]);
     const beachMat = new THREE.MeshStandardMaterial({
-      map: makeBeachTexture(),
-      color: 0xd8c89a,
+      map: sandMaps.map || makeBeachTexture(),
+      normalMap: sandMaps.normalMap,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughnessMap: sandMaps.roughnessMap,
+      color: 0xded0a8,
       roughness: 0.92,
       metalness: 0.0,
       side: THREE.DoubleSide,
@@ -1070,8 +1194,12 @@ export class InterplanetaryJourney {
     this.earthBeachMat = beachMat;
 
     // The apron is the visible contact surface inside the grass cutout.
+    const apronConcreteMaps = getConcreteMaps([24, 24]);
     const apronMat = new THREE.MeshStandardMaterial({
       map: makeEarthConcreteTexture(),
+      normalMap: apronConcreteMaps.normalMap,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughnessMap: apronConcreteMaps.roughnessMap,
       color: 0x8e9594,
       roughness: 0.88,
       metalness: 0.05,
@@ -1091,19 +1219,21 @@ export class InterplanetaryJourney {
     // -------------------------------------------------------------------------
     // 10 DETAILED BOTANICAL TREE ARCHETYPES (High detail, zero draw-call lag via InstancedMesh)
     // -------------------------------------------------------------------------
-    const barkDarkMat = new THREE.MeshStandardMaterial({ color: 0x483422, roughness: 0.95, transparent: true, opacity: 1.0 });
-    const barkPaleMat = new THREE.MeshStandardMaterial({ color: 0x765a3c, roughness: 0.92, transparent: true, opacity: 1.0 });
-    const barkSilverMat = new THREE.MeshStandardMaterial({ color: 0xd8d3c6, roughness: 0.85, transparent: true, opacity: 1.0 });
-    const pineDarkMat = new THREE.MeshStandardMaterial({ color: 0x143c1c, roughness: 0.92, transparent: true, opacity: 1.0 });
-    const pineMediumMat = new THREE.MeshStandardMaterial({ color: 0x1d5227, roughness: 0.90, transparent: true, opacity: 1.0 });
-    const oakGreenMat = new THREE.MeshStandardMaterial({ color: 0x2d682c, roughness: 0.88, transparent: true, opacity: 1.0 });
-    const cypressMat = new THREE.MeshStandardMaterial({ color: 0x173a1d, roughness: 0.92, transparent: true, opacity: 1.0 });
-    const willowMat = new THREE.MeshStandardMaterial({ color: 0x648c34, roughness: 0.88, transparent: true, opacity: 1.0 });
-    const mapleRedMat = new THREE.MeshStandardMaterial({ color: 0x5e803d, roughness: 0.86, transparent: true, opacity: 1.0 });
-    const birchLeafMat = new THREE.MeshStandardMaterial({ color: 0x5da83a, roughness: 0.88, transparent: true, opacity: 1.0 });
-    const firDarkMat = new THREE.MeshStandardMaterial({ color: 0x102f15, roughness: 0.94, transparent: true, opacity: 1.0 });
-    const mangroveMat = new THREE.MeshStandardMaterial({ color: 0x275628, roughness: 0.90, transparent: true, opacity: 1.0 });
-    const magnoliaMat = new THREE.MeshStandardMaterial({ color: 0x214b22, roughness: 0.88, transparent: true, opacity: 1.0 });
+    const barkMaps = getBarkMaps([2, 4]);
+    const foliageMaps = getFoliageMaps([2, 2]);
+    const barkDarkMat = new THREE.MeshStandardMaterial({ color: 0x5c432c, map: barkMaps.map, normalMap: barkMaps.normalMap, roughnessMap: barkMaps.roughnessMap, roughness: 0.95, transparent: true, opacity: 1.0 });
+    const barkPaleMat = new THREE.MeshStandardMaterial({ color: 0x947350, map: barkMaps.map, normalMap: barkMaps.normalMap, roughnessMap: barkMaps.roughnessMap, roughness: 0.92, transparent: true, opacity: 1.0 });
+    const barkSilverMat = new THREE.MeshStandardMaterial({ color: 0xe6e1d5, map: barkMaps.map, normalMap: barkMaps.normalMap, roughnessMap: barkMaps.roughnessMap, roughness: 0.85, transparent: true, opacity: 1.0 });
+    const pineDarkMat = new THREE.MeshStandardMaterial({ color: 0x1b4e25, map: foliageMaps.map, roughnessMap: foliageMaps.roughnessMap, roughness: 0.92, transparent: true, opacity: 1.0 });
+    const pineMediumMat = new THREE.MeshStandardMaterial({ color: 0x266a33, map: foliageMaps.map, roughnessMap: foliageMaps.roughnessMap, roughness: 0.90, transparent: true, opacity: 1.0 });
+    const oakGreenMat = new THREE.MeshStandardMaterial({ color: 0x3b8438, map: foliageMaps.map, roughnessMap: foliageMaps.roughnessMap, roughness: 0.88, transparent: true, opacity: 1.0 });
+    const cypressMat = new THREE.MeshStandardMaterial({ color: 0x1e4c26, map: foliageMaps.map, roughnessMap: foliageMaps.roughnessMap, roughness: 0.92, transparent: true, opacity: 1.0 });
+    const willowMat = new THREE.MeshStandardMaterial({ color: 0x7cb042, map: foliageMaps.map, roughnessMap: foliageMaps.roughnessMap, roughness: 0.88, transparent: true, opacity: 1.0 });
+    const mapleRedMat = new THREE.MeshStandardMaterial({ color: 0x749e4c, map: foliageMaps.map, roughnessMap: foliageMaps.roughnessMap, roughness: 0.86, transparent: true, opacity: 1.0 });
+    const birchLeafMat = new THREE.MeshStandardMaterial({ color: 0x71cc48, map: foliageMaps.map, roughnessMap: foliageMaps.roughnessMap, roughness: 0.88, transparent: true, opacity: 1.0 });
+    const firDarkMat = new THREE.MeshStandardMaterial({ color: 0x163f1d, map: foliageMaps.map, roughnessMap: foliageMaps.roughnessMap, roughness: 0.94, transparent: true, opacity: 1.0 });
+    const mangroveMat = new THREE.MeshStandardMaterial({ color: 0x337035, map: foliageMaps.map, roughnessMap: foliageMaps.roughnessMap, roughness: 0.90, transparent: true, opacity: 1.0 });
+    const magnoliaMat = new THREE.MeshStandardMaterial({ color: 0x2b622c, map: foliageMaps.map, roughnessMap: foliageMaps.roughnessMap, roughness: 0.88, transparent: true, opacity: 1.0 });
     const flowerBlossomMat = new THREE.MeshStandardMaterial({ color: 0xffedf3, roughness: 0.75, emissive: new THREE.Color(0x331018), emissiveIntensity: 0.35 });
 
     this.earthTreeMaterials = [
@@ -2163,15 +2293,21 @@ export class InterplanetaryJourney {
     }
   }
 
-  _updateDepartureVisuals(progress) {
-    if (this.routeKind !== 'kepler' || progress >= 0.05 || !this.departureOffset) return;
-    const mesh = this.planetId === 'moon' ? this.moon : this.solarBodies.get(this.planetId);
-    if (!mesh) return;
-    const e = THREE.MathUtils.smootherstep(progress, 0, 0.05);
-    const zoom = THREE.MathUtils.lerp(this.departureScale, 1, e);
-    mesh.scale.multiplyScalar(zoom);
-    mesh.position.addScaledVector(this.departureOffset, 1 - e);
-    if (this.planetId === 'earth') {
+  _applyContinuousBodyScale(bodyId, mesh, baseMeshRadius, navBodyPos, shipPos, localDir) {
+    const profile = PLANET_PROFILES[bodyId];
+    if (!profile || !mesh) return;
+    const navDir = this._scaleNavDir || (this._scaleNavDir = new THREE.Vector3());
+    const outDir = this._scaleOutDir || (this._scaleOutDir = new THREE.Vector3());
+    navDir.subVectors(navBodyPos, shipPos);
+    const navDist = navDir.length();
+    if (navDist > 1e-6) navDir.divideScalar(navDist);
+    else navDir.copy(localDir);
+
+    const s = computeContinuousTransferBodyScale(profile.radius, profile.entryAltitude, navDist);
+    outDir.lerpVectors(localDir, navDir, s.blend).normalize();
+    mesh.position.copy(shipPos).addScaledVector(outDir, s.renderDistance);
+    mesh.scale.setScalar(s.renderRadius / baseMeshRadius);
+    if (bodyId === 'earth') {
       this.clouds.scale.copy(mesh.scale);
       this.earthGlow.scale.copy(mesh.scale);
       this.clouds.position.copy(mesh.position);
@@ -2179,16 +2315,29 @@ export class InterplanetaryJourney {
     }
   }
 
+  _updateDepartureVisuals(progress) {
+    if (this.routeKind !== 'kepler') return;
+    const mesh = this.planetId === 'moon' ? this.moon : this.solarBodies.get(this.planetId);
+    if (!mesh) return;
+    const baseRadius = mesh.geometry.parameters.radius;
+    const shipPos = this.physics.position;
+    const localDown = this._localDownDir || (this._localDownDir = new THREE.Vector3(0, -1, 0));
+    this._applyContinuousBodyScale(this.planetId, mesh, baseRadius, mesh.position, shipPos, localDown);
+  }
+
   _updateArrivalVisuals(progress) {
-    if (this.routeKind !== 'kepler' || progress <= 0.97) return;
+    if (this.routeKind !== 'kepler') return;
     const mesh = this.target === 'moon' ? this.moon : this.solarBodies.get(this.target);
     if (!mesh) return;
-    const zoom = THREE.MathUtils.lerp(1, this.arrivalVisualScale, THREE.MathUtils.smoothstep(progress, 0.97, 1));
-    mesh.scale.multiplyScalar(zoom);
-    if (this.target === 'earth') {
-      this.clouds.scale.copy(mesh.scale);
-      this.earthGlow.scale.copy(mesh.scale);
+    const baseRadius = mesh.geometry.parameters.radius;
+    const shipPos = this.physics.position;
+    const arrivalDir = this._localArrivalDir || (this._localArrivalDir = new THREE.Vector3());
+    if (this.arrivalOffset && this.arrivalOffset.lengthSq() > 1e-6) {
+      arrivalDir.copy(this.arrivalOffset).negate().normalize();
+    } else {
+      arrivalDir.subVectors(mesh.position, shipPos).normalize();
     }
+    this._applyContinuousBodyScale(this.target, mesh, baseRadius, mesh.position, shipPos, arrivalDir);
   }
 
   _marsAnchor() {
@@ -2321,6 +2470,9 @@ export class InterplanetaryJourney {
     this.elapsedAdvanceSeconds = 0;
     if (this.wormhole?.material?.uniforms?.uTime) this.wormhole.material.uniforms.uTime.value = this.time;
     if (this.gargantuaBillboard?.material?.uniforms?.uTime) this.gargantuaBillboard.material.uniforms.uTime.value = this.time;
+    if (this.earthOceanMat?.userData?.shader?.uniforms?.uTime) {
+      this.earthOceanMat.userData.shader.uniforms.uTime.value = this.time;
+    }
     this._satelliteTime += dt;
 
     // Fade the regional detail into the spherical Earth before its finite
@@ -2501,12 +2653,12 @@ export class InterplanetaryJourney {
     const warp = Math.max(1, Math.min(timeScale, 1000));
     this._lastScaleWarp = warp;
     // Reduce visual time compression near a planet so its real angular size
-    // grows over several frames instead of appearing only on the last tick.
+    // grows continuously over the whole approach and recedes smoothly on departure.
     // Mission time still advances by the exact corresponding Kepler interval.
-    const approachCompression = this.routeKind === 'kepler' && this.progress > 0.96
-      ? Math.max(0.03, Math.pow((1 - this.progress) / 0.04, 1.3)) : 1;
-    const departCompression = this.routeKind === 'kepler' && this.progress < 0.04
-      ? Math.max(0.08, Math.pow(this.progress / 0.04, 1.3)) : 1;
+    const approachCompression = this.routeKind === 'kepler' && this.progress > 0.92
+      ? Math.max(0.03, Math.pow((1 - this.progress) / 0.08, 1.3)) : 1;
+    const departCompression = this.routeKind === 'kepler' && this.progress < 0.08
+      ? Math.max(0.08, Math.pow(this.progress / 0.08, 1.3)) : 1;
     const advance = Math.min(1 - this.progress, (dt * warp * approachCompression * departCompression) / this.duration);
     this.progress += advance;
     this.elapsedAdvanceSeconds = advance * this.orbit.seconds;
@@ -2547,8 +2699,8 @@ export class InterplanetaryJourney {
     this.vehicle.setStarshipThrottle(0, true);
     this.vehicle.setReentryHeat(0);
 
-    // Instantaneous separation from the moving destination, using the shared AU scale.
-    const targetPosition = this.target === 'moon' ? this.moon.position : this.solarBodies.get(this.target)?.position || this.physics.position;
+    // Instantaneous separation from the moving destination, using the shared AU ephemeris scale.
+    const targetPosition = (this.target === 'moon' ? this.moonEphemeris : this.bodyEphemeris.get(this.target)) || this.physics.position;
     const remainingKm = Math.round(Math.hypot(
       this.physics.position.x - targetPosition.x,
       this.physics.position.z - targetPosition.z) / SCENE_AU * AU / 1000);

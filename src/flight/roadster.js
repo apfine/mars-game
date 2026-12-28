@@ -1,6 +1,15 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { getSuitMaps, getPanelMaps, getCarbonMaps, getTireMaps, makeOpticalUnit } from '../effects/realism.js';
+import {
+  getSuitMaps,
+  getCarPaintMaps,
+  getCarbonMaps,
+  getCarTireMaps,
+  getHeadlightMap,
+  getTaillightMap,
+  getLeatherInteriorMaps,
+  makeOpticalUnit
+} from '../effects/realism.js';
 import { FLIGHT_PHASES } from './missionPhysics.js';
 
 // ---------------------------------------------------------------------------
@@ -32,18 +41,23 @@ export class FlyingRoadster {
   }
 
   buildModel() {
-    const panelMaps = getPanelMaps();
+    const paintMaps = getCarPaintMaps(0x99000a, 0x22262e, 0);
     const carbonMaps = getCarbonMaps();
-    const tireMaps = getTireMaps();
+    const tireMaps = getCarTireMaps();
     const suitMaps = getSuitMaps();
+    const headlightMap = getHeadlightMap();
+    const taillightMap = getTaillightMap();
+    const leatherMaps = getLeatherInteriorMaps();
     const paint = new THREE.MeshPhysicalMaterial({
-      clearcoat: 1, clearcoatRoughness: 0.08,
-      color: 0x99000a,
-      metalness: 0.9,
-      roughness: 0.18,
-      normalMap: panelMaps.normalMap,
-      normalScale: new THREE.Vector2(0.18, 0.18),
-      envMapIntensity: 1.8
+      clearcoat: 1, clearcoatRoughness: 0.05,
+      color: 0xffffff,
+      map: paintMaps.map,
+      metalness: 0.88,
+      roughness: 0.17,
+      roughnessMap: paintMaps.roughnessMap,
+      normalMap: paintMaps.normalMap,
+      normalScale: new THREE.Vector2(0.14, 0.14),
+      envMapIntensity: 1.9
     });
     const carbon = new THREE.MeshStandardMaterial({
       color: 0x15191f,
@@ -56,12 +70,22 @@ export class FlyingRoadster {
       envMapIntensity: 1.4
     });
     const black = new THREE.MeshStandardMaterial({
-      color: 0x080a0d,
+      color: 0x14171c,
+      map: tireMaps.map,
       normalMap: tireMaps.normalMap,
-      normalScale: new THREE.Vector2(1.1, 1.1),
+      normalScale: new THREE.Vector2(1.2, 1.2),
       roughnessMap: tireMaps.roughnessMap,
-      metalness: 0.18,
+      metalness: 0.12,
       roughness: 0.88
+    });
+    const interior = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: leatherMaps.map,
+      normalMap: leatherMaps.normalMap,
+      normalScale: new THREE.Vector2(0.6, 0.6),
+      roughnessMap: leatherMaps.roughnessMap,
+      roughness: 0.72,
+      metalness: 0.08
     });
     const glass = new THREE.MeshPhysicalMaterial({
       color: 0x0a1c2a,
@@ -99,18 +123,18 @@ export class FlyingRoadster {
       emissiveIntensity: 0.16
     });
 
-    // Sculpted aerodynamic Midnight Cherry supercar body
-    const body = new THREE.Mesh(new RoundedBoxGeometry(2.08, 0.46, 4.38, 3, 0.17), paint);
+    // Sculpted aerodynamic Midnight Cherry Roadster body (~4.35m L × 1.94m W × 1.16m H, wheelbase 2.65m)
+    const body = new THREE.Mesh(new RoundedBoxGeometry(1.94, 0.42, 4.18, 3, 0.16), paint);
     body.position.y = 0.46;
     this.group.add(body);
 
     // Front aerodynamic splitter & aggressive nose cone
-    const splitter = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.08, 0.9), carbon);
-    splitter.position.set(0, 0.22, 2.3);
+    const splitter = new THREE.Mesh(new THREE.BoxGeometry(1.90, 0.07, 0.82), carbon);
+    splitter.position.set(0, 0.22, 2.08);
     this.group.add(splitter);
 
-    const nose = new THREE.Mesh(new RoundedBoxGeometry(1.92, 0.32, 1.15, 3, 0.12), paint);
-    nose.position.set(0, 0.54, 2.32);
+    const nose = new THREE.Mesh(new RoundedBoxGeometry(1.80, 0.29, 1.08, 3, 0.12), paint);
+    nose.position.set(0, 0.53, 2.02);
     nose.rotation.x = -0.09;
     this.group.add(nose);
 
@@ -155,8 +179,8 @@ export class FlyingRoadster {
     cabin.position.set(0, 0.92, -0.15);
     this.group.add(cabin);
 
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.09, 1.22), paint);
-    roof.position.set(0, 1.21, -0.22);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.08, 1.16), paint);
+    roof.position.set(0, 1.16, -0.22);
     this.group.add(roof);
 
     // Windshield frames and roll hoop
@@ -171,8 +195,8 @@ export class FlyingRoadster {
     this.group.add(rollHoop);
 
     // Luxury Interior: Steering Yoke & Center Touchscreen
-    const dash = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.22, 0.5), black);
-    dash.position.set(0, 0.88, 0.42);
+    const dash = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.20, 0.46), interior);
+    dash.position.set(0, 0.85, 0.42);
     this.group.add(dash);
 
     const centerScreen = new THREE.Mesh(
@@ -188,31 +212,31 @@ export class FlyingRoadster {
     yoke.rotation.x = -0.35;
     this.group.add(yoke);
 
-    // Wheels with chrome hub caps.
+    // Wheels with chrome hub caps (realistic 0.34m radius, 2.65m wheelbase).
     const wheelPositions = [
-      [-1.03, 0.36, 1.38], [1.03, 0.36, 1.38],
-      [-1.03, 0.36, -1.46], [1.03, 0.36, -1.46]
+      [-0.94, 0.34, 1.32], [0.94, 0.34, 1.32],
+      [-0.94, 0.34, -1.33], [0.94, 0.34, -1.33]
     ];
     for (const [x, y, z] of wheelPositions) {
-      const tyre = new THREE.Mesh(new THREE.CylinderGeometry(0.37, 0.37, 0.24, 20), black);
+      const tyre = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.24, 22), black);
       tyre.rotation.z = Math.PI / 2;
       tyre.position.set(x, y, z);
       this.group.add(tyre);
-      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.25, 12), chrome);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.25, 14), chrome);
       hub.rotation.z = Math.PI / 2;
       hub.position.set(x, y, z);
       this.group.add(hub);
     }
 
-    // Headlights / tail lights.
-    const headMat = new THREE.MeshBasicMaterial({ color: 0xd9f2ff });
-    const tailMat = new THREE.MeshBasicMaterial({ color: 0xff1c1c });
+    // Headlights / tail lights with realistic LED optics textures.
+    const headMat = new THREE.MeshBasicMaterial({ color: 0xffffff, map: headlightMap });
+    const tailMat = new THREE.MeshBasicMaterial({ color: 0xffffff, map: taillightMap });
     for (const side of [-1, 1]) {
-      const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.08), headMat);
-      head.position.set(side * 0.63, 0.63, 2.88);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.12, 0.08), headMat);
+      head.position.set(side * 0.60, 0.59, 2.52);
       this.group.add(head);
-      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.13, 0.07), tailMat);
-      tail.position.set(side * 0.64, 0.65, -2.5);
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.11, 0.07), tailMat);
+      tail.position.set(side * 0.60, 0.62, -2.42);
       this.group.add(tail);
     }
 
