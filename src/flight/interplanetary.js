@@ -6,7 +6,7 @@ import { earthSurfaceHeight, earthCoastDistance, EARTH_RADIUS } from '../terrain
 import { buildEarthCities } from '../terrain/earthCities.js';
 import { STARBASE_LAYOUT as L } from './starbaseLayout.js';
 import { createProceduralEarthTexture, createProceduralMarsTexture } from '../effects/postLaunchSpace.js';
-import { getConcreteMaps, getSandMaps, getGrassSoilMaps, getBarkMaps, getFoliageMaps } from '../effects/realism.js';
+import { getConcreteMaps, getSandMaps, getGrassSoilMaps, getBarkMaps, getFoliageMaps, getStarshipSteelMaps, getHeatshieldTileMaps } from '../effects/realism.js';
 
 // ---------------------------------------------------------------------------
 // Interplanetary stage, Earth, the Moon, satellite constellations and the
@@ -401,9 +401,34 @@ function buildOrbitConstellation(count, radius, height, accent, phaseOffset = 0)
 
 function createMiniStarship(accent = 0x79c9ff, tanker = false) {
   const group = new THREE.Group();
-  const steel = new THREE.MeshStandardMaterial({ color: 0xd9e1e8, metalness: 0.88, roughness: 0.24 });
-  const frost = new THREE.MeshStandardMaterial({ color: 0xeaf4ff, metalness: 0.25, roughness: 0.65 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x16191f, metalness: 0.35, roughness: 0.72 });
+  const steelMaps = getStarshipSteelMaps([2, 4]);
+  const tileMaps = getHeatshieldTileMaps([6, 10]);
+  const steel = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: steelMaps.map,
+    normalMap: steelMaps.normalMap,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughnessMap: steelMaps.roughnessMap,
+    metalness: 0.92,
+    roughness: 0.24,
+    envMapIntensity: 1.45
+  });
+  const frost = new THREE.MeshStandardMaterial({
+    color: 0xe6f2ff,
+    normalMap: steelMaps.normalMap,
+    normalScale: new THREE.Vector2(0.25, 0.25),
+    metalness: 0.18,
+    roughness: 0.68
+  });
+  const dark = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: tileMaps.map,
+    normalMap: tileMaps.normalMap,
+    normalScale: new THREE.Vector2(0.9, 0.9),
+    roughnessMap: tileMaps.roughnessMap,
+    metalness: 0.22,
+    roughness: 0.72
+  });
   const loxMat = new THREE.MeshStandardMaterial({ color: 0x4fd2ff, emissive: 0x115577, emissiveIntensity: 0.35, metalness: 0.6, roughness: 0.3 });
   const ch4Mat = new THREE.MeshStandardMaterial({ color: 0xffb84d, emissive: 0x663800, emissiveIntensity: 0.28, metalness: 0.6, roughness: 0.32 });
   const accentMat = new THREE.MeshStandardMaterial({
@@ -514,6 +539,20 @@ function createMiniStarship(accent = 0x79c9ff, tanker = false) {
     const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 1.4), accentMat);
     crossV.position.set(0, 0.3, 0);
     qd.add(crossV);
+
+    // Dorsal propellant raceways (LOX & CH4 feed lines running down flank)
+    for (const rz of [-0.95, 0.95]) {
+      const raceway = new THREE.Mesh(new THREE.BoxGeometry(0.32, 22, 0.42), steel);
+      raceway.position.set(4.52, 16.5, rz);
+      group.add(raceway);
+    }
+
+    // RCS cold-gas thruster quad pods (forward & aft)
+    for (const [py, pz] of [[32.5, 4.45], [32.5, -4.45], [5.5, 4.45]]) {
+      const pod = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.1, 0.55), dark);
+      pod.position.set(0, py, pz);
+      group.add(pod);
+    }
   }
 
   const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 6), new THREE.MeshBasicMaterial({ color: 0x66ff99 }));
@@ -976,6 +1015,7 @@ export class InterplanetaryJourney {
     });
     oceanMat.onBeforeCompile = shader => {
       shader.uniforms.uTime = { value: 0 };
+      shader.uniforms.uPadXZ = { value: new THREE.Vector2(this.padCoords.x, this.padCoords.y) };
       shader.uniforms.uSunDir = { value: new THREE.Vector3(0.5, 0.65, 0.45).normalize() };
       shader.uniforms.uSkyZenith = { value: new THREE.Color(0x2f6fd0) };
       shader.uniforms.uSkyHorizon = { value: new THREE.Color(0xbcd8f0) };
@@ -984,21 +1024,23 @@ export class InterplanetaryJourney {
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
           uniform float uTime;
+          uniform vec2 uPadXZ;
           varying vec2 vEarthLocalXZ;
           varying vec3 vEarthWorldPos;
           varying vec2 vWaveSlope;
           varying float vWaveCrest;`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
-          vEarthLocalXZ = position.xz;
-          float vCoast = 2300.0 + sin(position.z * 0.00045) * 650.0
-            + sin(position.z * 0.0013) * 170.0 - position.x;
+          vec2 padRelXZ = (modelMatrix * vec4(position, 1.0)).xz - uPadXZ;
+          vEarthLocalXZ = padRelXZ;
+          float vCoast = 2300.0 + sin(padRelXZ.y * 0.00045) * 650.0
+            + sin(padRelXZ.y * 0.0013) * 170.0 - padRelXZ.x;
           float shoreAtten = smoothstep(0.0, -45.0, vCoast);
-          float farAtten = 1.0 - smoothstep(14000.0, 48000.0, length(position.xz));
+          float farAtten = 1.0 - smoothstep(14000.0, 48000.0, length(padRelXZ));
           float waveMask = shoreAtten * farAtten;
-          float p1 = dot(position.xz, vec2(0.042, 0.018)) - uTime * 1.15;
-          float p2 = dot(position.xz, vec2(-0.025, 0.056)) - uTime * 1.45;
-          float p3 = dot(position.xz, vec2(0.089, -0.041)) - uTime * 1.85;
-          float p4 = dot(position.xz, vec2(-0.064, -0.072)) - uTime * 2.15;
+          float p1 = dot(padRelXZ, vec2(0.042, 0.018)) - uTime * 1.15;
+          float p2 = dot(padRelXZ, vec2(-0.025, 0.056)) - uTime * 1.45;
+          float p3 = dot(padRelXZ, vec2(0.089, -0.041)) - uTime * 1.85;
+          float p4 = dot(padRelXZ, vec2(-0.064, -0.072)) - uTime * 2.15;
           float h = (sin(p1) * 0.95 + sin(p2) * 0.55 + sin(p3) * 0.28 + sin(p4) * 0.16) * waveMask;
           transformed.y += h;
           float sx = (cos(p1) * 0.042 * 0.95 - cos(p2) * 0.025 * 0.55 + cos(p3) * 0.089 * 0.28 - cos(p4) * 0.064 * 0.16) * waveMask;
@@ -1057,75 +1099,94 @@ export class InterplanetaryJourney {
             float camDist = length(viewVec);
             vec3 V = viewVec / max(camDist, 0.001);
 
-            // 3-tier distance fades so water reads real at 5m, 200m, 2km, and 15km+
-            float macroFade = 1.0 - smoothstep(14000.0, 52000.0, camDist);
-            float midFade = 1.0 - smoothstep(2200.0, 14000.0, camDist);
-            float capFade = 1.0 - smoothstep(280.0, 2200.0, camDist);
+            // Multi-scale distance fades (crisp at 5m, 200m, 2km, and 25km+)
+            float swellFade = 1.0 - smoothstep(22000.0, 95000.0, camDist);
+            float midFade = 1.0 - smoothstep(3200.0, 22000.0, camDist);
+            float capFade = 1.0 - smoothstep(380.0, 3200.0, camDist);
 
-            // Tier 1: Macro wind patches & long parallel ocean swell bands
-            vec2 macroUv = vEarthLocalXZ * 0.0018 + vec2(uTime * 0.035, uTime * 0.02);
-            vec2 windUv = vEarthLocalXZ * 0.0045 - vec2(uTime * 0.025, -uTime * 0.04);
-            float windPatch = wFbm(windUv);
-            float m0 = wFbm(macroUv + windPatch * 0.35);
-            float mx = wFbm(macroUv + vec2(0.08, 0.0) + windPatch * 0.35);
-            float mz = wFbm(macroUv + vec2(0.0, 0.08) + windPatch * 0.35);
-            vec3 macroGrad = vec3((m0 - mx) * 1.15, 0.0, (m0 - mz) * 1.15) * (0.45 + 0.75 * windPatch) * macroFade;
+            // 6 analytic summed Gerstner/Trochoidal wave octaves (exact derivatives!)
+            vec2 wp = vEarthLocalXZ;
+            float gdx = 0.0;
+            float gdz = 0.0;
+            float gHeight = 0.0;
+            // Oct 1: 420m ocean swell
+            { vec2 d = normalize(vec2(0.86, 0.51)); float k = 0.01496; float ph = dot(wp, d) * k - uTime * 0.42; float a = 0.14 * swellFade; gHeight += sin(ph); gdx += cos(ph) * d.x * a; gdz += cos(ph) * d.y * a; }
+            // Oct 2: 175m cross swell
+            { vec2 d = normalize(vec2(0.32, -0.95)); float k = 0.0359; float ph = dot(wp, d) * k - uTime * 0.68; float a = 0.11 * swellFade; gHeight += sin(ph) * 0.7; gdx += cos(ph) * d.x * a; gdz += cos(ph) * d.y * a; }
+            // Oct 3: 78m wind wave
+            { vec2 d = normalize(vec2(-0.78, 0.62)); float k = 0.0805; float ph = dot(wp, d) * k - uTime * 1.05; float a = 0.13 * midFade; gHeight += sin(ph) * 0.45; gdx += cos(ph) * d.x * a; gdz += cos(ph) * d.y * a; }
+            // Oct 4: 31m chop
+            { vec2 d = normalize(vec2(0.64, 0.77)); float k = 0.2027; float ph = dot(wp, d) * k - uTime * 1.48; float a = 0.10 * midFade; gdx += cos(ph) * d.x * a; gdz += cos(ph) * d.y * a; }
+            // Oct 5: 13m wavelet
+            { vec2 d = normalize(vec2(-0.41, -0.91)); float k = 0.483; float ph = dot(wp, d) * k - uTime * 2.1; float a = 0.085 * capFade; gdx += cos(ph) * d.x * a; gdz += cos(ph) * d.y * a; }
+            // Oct 6: 4.8m capillary wave
+            { vec2 d = normalize(vec2(0.92, -0.39)); float k = 1.309; float ph = dot(wp, d) * k - uTime * 2.95; float a = 0.06 * capFade; gdx += cos(ph) * d.x * a; gdz += cos(ph) * d.y * a; }
 
-            // Tier 2: Mid-scale crossing wind waves
-            vec2 uvA = vEarthLocalXZ * 0.026 + vec2(uTime * 0.24, uTime * 0.14);
-            vec2 uvB = vEarthLocalXZ * 0.058 - vec2(uTime * 0.21, -uTime * 0.29);
-            float n0 = wFbm(uvA) * 0.58 + wFbm(uvB) * 0.42;
-            float nx = wFbm(uvA + vec2(0.24, 0.0)) * 0.58 + wFbm(uvB + vec2(0.24, 0.0)) * 0.42;
-            float nz = wFbm(uvA + vec2(0.0, 0.24)) * 0.58 + wFbm(uvB + vec2(0.0, 0.24)) * 0.42;
-            vec3 midGrad = vec3((n0 - nx) * 1.35, 0.0, (n0 - nz) * 1.35) * midFade;
+            // Domain-warped FBM wind-patch roughness & fine chop
+            float windPatch = wFbm(wp * 0.0022 - vec2(uTime * 0.03, -uTime * 0.04));
+            vec2 chopUv = wp * 0.065 + vec2(uTime * 0.24, uTime * 0.14);
+            float f0 = wFbm(chopUv);
+            float fx = wFbm(chopUv + vec2(0.22, 0.0));
+            float fz = wFbm(chopUv + vec2(0.0, 0.22));
+            gdx += (f0 - fx) * 0.9 * (0.4 + 0.8 * windPatch) * midFade;
+            gdz += (f0 - fz) * 0.9 * (0.4 + 0.8 * windPatch) * midFade;
 
-            // Tier 3: Close-up capillary ripples for crisp micro-glints
-            vec2 capUv = vEarthLocalXZ * 0.34 + vec2(-uTime * 0.48, uTime * 0.36);
-            float c0 = wNoise(capUv);
-            float cx = wNoise(capUv + vec2(0.32, 0.0));
-            float cz = wNoise(capUv + vec2(0.0, 0.32));
-            vec3 capGrad = vec3((c0 - cx) * 0.55, 0.0, (c0 - cz) * 0.55) * capFade;
+            vec3 N = normalize(vec3(-(vWaveSlope.x + gdx), 1.0, -(vWaveSlope.y + gdz)));
 
-            vec3 N = normalize(vec3(-vWaveSlope.x * 1.6, 1.0, -vWaveSlope.y * 1.6) + macroGrad + midGrad + capGrad);
+            // Beer-Lambert optical depth absorption: sandy turquoise shallows -> deep cobalt
+            float waterDepth = clamp(-coastWarp * 0.038, 0.0, 18.0);
+            vec3 transmittance = exp(-waterDepth * vec3(0.42, 0.14, 0.06));
+            vec3 shallowSand = vec3(0.11, 0.46, 0.46);
+            vec3 deepPelagic = vec3(0.007, 0.044, 0.105);
+            vec3 waterCol = mix(deepPelagic, shallowSand, transmittance.g * 0.72 + transmittance.r * 0.28);
+            waterCol *= (0.86 + 0.22 * windPatch + 0.12 * f0);
 
-            // Shallow turquoise/emerald shoals -> deep marine blue offshore
-            float depthT = clamp(-coastWarp / 320.0, 0.0, 1.0);
-            vec3 shoalCol = vec3(0.08, 0.44, 0.46);
-            vec3 midCol = vec3(0.024, 0.16, 0.28);
-            vec3 deepCol = vec3(0.009, 0.052, 0.125);
-            vec3 waterCol = mix(shoalCol, mix(midCol, deepCol, smoothstep(0.18, 1.0, depthT)), smoothstep(0.0, 0.45, depthT));
-            waterCol *= (0.82 + 0.28 * m0 + 0.16 * n0);
-
-            // Emerald-teal subsurface scattering through backlit wave crests
+            // Backlit emerald subsurface scattering through sunlit wave crests
             vec3 sunDir = normalize(uSunDir);
-            float sss = pow(clamp(dot(-V, sunDir), 0.0, 1.0), 3.0) * vWaveCrest * 0.38;
-            waterCol += vec3(0.04, 0.34, 0.32) * sss;
+            float crestFactor = clamp(gHeight * 0.42 + vWaveCrest * 0.58, 0.0, 1.0);
+            float sss = pow(clamp(dot(-V, sunDir), 0.0, 1.0), 3.0) * crestFactor * 0.42;
+            waterCol += vec3(0.03, 0.36, 0.33) * sss;
 
-            // Physical Schlick Fresnel sky reflection
-            float ndotv = max(dot(N, V), 0.0);
+            // Physical Schlick Fresnel + sky reflection WITH procedural drifting cumulus clouds!
+            float ndotv = max(dot(N, V), 0.001);
             float fresnel = 0.02 + 0.98 * pow(1.0 - ndotv, 5.0);
             vec3 R = reflect(-V, N);
-            float skyT = clamp(R.y * 1.75, 0.0, 1.0);
+            float skyT = clamp(R.y * 1.65, 0.0, 1.0);
             vec3 skyRefl = mix(uSkyHorizon, uSkyZenith, pow(skyT, 0.62));
+            if (R.y > 0.02) {
+              vec2 cloudUv = (R.xz / (R.y + 0.28)) * 0.55 + vec2(uTime * 0.008, uTime * 0.004);
+              float cloud = smoothstep(0.48, 0.78, wFbm(cloudUv));
+              float cloudVis = smoothstep(0.02, 0.25, R.y);
+              skyRefl = mix(skyRefl, vec3(0.95, 0.97, 1.0), cloud * cloudVis * 0.65);
+            }
 
-            float sunGlint = pow(max(dot(R, sunDir), 0.0), 220.0) * 2.1;
-            float sunSheen = pow(max(dot(R, sunDir), 0.0), 24.0) * (0.14 + 0.12 * windPatch);
+            // True GGX Cook-Torrance microfacet specular ("sun highway" glitter path)
+            vec3 H = normalize(sunDir + V);
+            float ndoth = max(dot(N, H), 0.0);
+            float ndotl = max(dot(N, sunDir), 0.0);
+            float rough = mix(0.035, 0.14, windPatch);
+            float a2 = rough * rough;
+            float a4 = a2 * a2;
+            float denom = ndoth * ndoth * (a4 - 1.0) + 1.0;
+            float D = a4 / max(3.14159265 * denom * denom, 1e-6);
+            float ggxSpec = min(D * 0.055 * ndotl, 4.5);
 
-            vec3 oceanFinal = mix(waterCol, skyRefl, clamp(fresnel * 0.86, 0.0, 0.92));
-            oceanFinal += vec3(1.0, 0.96, 0.88) * (sunGlint + sunSheen);
+            vec3 oceanFinal = mix(waterCol, skyRefl, clamp(fresnel * 0.92, 0.0, 0.95));
+            oceanFinal += vec3(1.0, 0.96, 0.88) * ggxSpec;
 
-            // 3 concentric rolling white-foam surf bands + wind-blown open-ocean whitecaps
-            float surfBand = 1.0 - smoothstep(0.0, 92.0, -coastWarp);
-            float surfWave1 = smoothstep(0.60, 0.88, 0.5 + 0.5 * sin(coastWarp * 0.14 + uTime * 2.1 + n0 * 3.8));
-            float surfWave2 = smoothstep(0.68, 0.92, 0.5 + 0.5 * sin(coastWarp * 0.27 + uTime * 3.0 + m0 * 4.2));
-            float surfFoam = surfBand * max(surfWave1 * 0.85, surfWave2 * 0.65);
-            float crestFoam = smoothstep(0.66, 0.95, vWaveCrest * (0.45 + 0.75 * windPatch) * n0) * 0.42;
+            // Lacy FBM coastal surf swash (3 rolling bands) + open-ocean whitecaps
+            float surfBand = 1.0 - smoothstep(0.0, 110.0, -coastWarp);
+            float sw1 = smoothstep(0.58, 0.88, 0.5 + 0.5 * sin(coastWarp * 0.13 + uTime * 2.0 + f0 * 4.0));
+            float sw2 = smoothstep(0.66, 0.92, 0.5 + 0.5 * sin(coastWarp * 0.26 + uTime * 2.9 + windPatch * 4.5));
+            float surfFoam = surfBand * max(sw1 * 0.9, sw2 * 0.65);
+            float lace = smoothstep(0.45, 0.85, wFbm(wp * 0.08 + uTime * 0.18));
+            float crestFoam = smoothstep(0.62, 0.94, crestFactor * (0.4 + 0.8 * windPatch)) * lace * 0.55;
             float foam = clamp(surfFoam + crestFoam, 0.0, 1.0);
-            oceanFinal = mix(oceanFinal, vec3(0.86, 0.92, 0.95), foam);
+            oceanFinal = mix(oceanFinal, vec3(0.88, 0.93, 0.96), foam);
 
-            // Atmospheric horizon haze blend so distant ocean melts into Earth sky
-            float haze = smoothstep(8000.0, 95000.0, camDist);
-            oceanFinal = mix(oceanFinal, uSkyHorizon * 0.92, haze * 0.88);
+            // Smooth Rayleigh atmospheric aerial perspective into the horizon
+            float haze = smoothstep(9000.0, 105000.0, camDist);
+            oceanFinal = mix(oceanFinal, uSkyHorizon * 0.94, haze * 0.88);
 
             gl_FragColor.rgb = oceanFinal;
             gl_FragColor.a *= shoreAlpha;
@@ -1144,6 +1205,22 @@ export class InterplanetaryJourney {
       oPos.setY(i, -(r * r) / (2.0 * EARTH_RADIUS) - 2.8);
     }
     oceanGeo.computeVertexNormals();
+
+    // High-resolution 10km x 10km coastal ocean mesh for real 3D undulating swells
+    const nearOceanGeo = new THREE.PlaneGeometry(10000, 10000, 160, 160);
+    nearOceanGeo.rotateX(-Math.PI / 2);
+    const noPos = nearOceanGeo.attributes.position;
+    for (let i = 0; i < noPos.count; i++) {
+      const vx = noPos.getX(i) + 4800;
+      const vz = noPos.getZ(i);
+      const r = Math.hypot(vx, vz);
+      noPos.setY(i, -(r * r) / (2.0 * EARTH_RADIUS) - 2.6);
+    }
+    nearOceanGeo.computeVertexNormals();
+    const nearOcean = new THREE.Mesh(nearOceanGeo, oceanMat);
+    nearOcean.position.set(this.padCoords.x + 4800, this.padGroundY, this.padCoords.y);
+    this.earthSurface.add(nearOcean);
+    this.earthNearOcean = nearOcean;
 
     const ocean = new THREE.Mesh(oceanGeo, oceanMat);
     ocean.position.set(this.padCoords.x, this.padGroundY, this.padCoords.y);

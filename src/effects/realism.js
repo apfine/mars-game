@@ -869,3 +869,73 @@ export function getLeatherInteriorMaps() {
     };
   });
 }
+
+// 17. Cold-rolled 304L Starship stainless steel: circumferential ring weld seams,
+// subtle HAZ tint, vertical mill-finish grain, and realistic surface oxidation.
+export function getStarshipSteelMaps(repeat = [2, 4]) {
+  return cached(`starship_steel_${repeat[0]}_${repeat[1]}`, () => {
+    const size = 256;
+    const height = (x, y) => {
+      const ringWeld = (y % 64 < 2) ? 0.18 : 0;
+      const vSeam = (x % 128 < 1.5) ? -0.14 : 0;
+      const brush = (hash(x, Math.floor(y / 10)) - 0.5) * 0.05;
+      return 0.5 + ringWeld + vSeam + brush;
+    };
+    const colorCanvas = rgbCanvas(size, (x, y) => {
+      const ring = Math.floor(y / 64);
+      const ringShade = 212 + ((ring * 19) % 16) - 8;
+      const haz = Math.exp(-Math.pow((y % 64) / 4.5, 2));
+      const vSeam = (x % 128 < 1.5) ? 0.68 : 1.0;
+      const brush = (hash(x, Math.floor(y / 10)) - 0.5) * 14;
+      const r = (ringShade + brush + haz * 16) * vSeam;
+      const g = (ringShade + 2 + brush + haz * 6) * vSeam;
+      const b = (ringShade + 6 + brush - haz * 8) * vSeam;
+      return [r, g, b];
+    });
+    return {
+      map: texFrom(colorCanvas, { srgb: true, repeat, anisotropy: 8 }),
+      normalMap: texFrom(normalFromHeight(height, size, 2.1), { repeat, anisotropy: 8 }),
+      roughnessMap: texFrom(grayCanvas(size, (x, y) => {
+        const ring = Math.floor(y / 64);
+        const haz = Math.exp(-Math.pow((y % 64) / 4.0, 2));
+        return 0.18 + ((ring * 7) % 5) * 0.025 + haz * 0.22 + (hash(x, y) - 0.5) * 0.05;
+      }), { repeat, anisotropy: 8 })
+    };
+  });
+}
+
+// 18. SpaceX hexagonal black ceramic TPS heat-shield tiles with bevel grout lines.
+export function getHeatshieldTileMaps(repeat = [6, 10]) {
+  return cached(`heatshield_hex_${repeat[0]}_${repeat[1]}`, () => {
+    const size = 256;
+    const hexScale = 16;
+    const tileInfo = (x, y) => {
+      const row = Math.floor(y / hexScale);
+      const off = (row % 2) * (hexScale * 0.5);
+      const fx = ((x + off) % hexScale) / hexScale - 0.5;
+      const fy = (y % hexScale) / hexScale - 0.5;
+      const edge = Math.max(Math.abs(fx), Math.abs(fy) * 0.866 + Math.abs(fx) * 0.5);
+      const grout = edge > 0.43 ? 1 : 0;
+      const id = hash(Math.floor((x + off) / hexScale), row);
+      return { grout, id, edge };
+    };
+    const height = (x, y) => {
+      const t = tileInfo(x, y);
+      return t.grout ? 0.25 : 0.62 + (t.id - 0.5) * 0.06;
+    };
+    const colorCanvas = rgbCanvas(size, (x, y) => {
+      const t = tileInfo(x, y);
+      if (t.grout) return [12, 13, 16];
+      const v = 28 + t.id * 16 + (hash(x, y) - 0.5) * 4;
+      return [v, v + 1, v + 4];
+    });
+    return {
+      map: texFrom(colorCanvas, { srgb: true, repeat, anisotropy: 8 }),
+      normalMap: texFrom(normalFromHeight(height, size, 2.8), { repeat, anisotropy: 8 }),
+      roughnessMap: texFrom(grayCanvas(size, (x, y) => {
+        const t = tileInfo(x, y);
+        return t.grout ? 0.94 : 0.58 + t.id * 0.2;
+      }), { repeat, anisotropy: 8 })
+    };
+  });
+}

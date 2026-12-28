@@ -420,19 +420,31 @@ export class MarsAtmosphere {
     skyClone.material.uniforms.uTime.value = 0;
     skyClone.material.uniforms.uAltitude.value = 0;
     skyClone.material.uniforms.uSpaceFade.value = 0;
-    // Neutral IBL keeps steel silver while the visible sky retains its colour.
-    for (const name of ['uSkyZenith','uSkyHorizon','uForwardTint','uGroundTint','uLimbTint']) {
-      const color = skyClone.material.uniforms[name].value;
-      const gray = color.r*0.2126+color.g*0.7152+color.b*0.0722;
-      color.lerp(new THREE.Color(gray,gray,gray),0.94);
+    const isEarth = this.planetId === 'earth';
+    // Keep full-color Earth sky IBL so water, stainless steel, glass and cars reflect
+    // authentic blue sky & warm sunlight. Lightly mute Mars so steel stays realistic.
+    const desat = isEarth ? 0.0 : 0.42;
+    if (desat > 0) {
+      for (const name of ['uSkyZenith','uSkyHorizon','uForwardTint','uGroundTint','uLimbTint']) {
+        const color = skyClone.material.uniforms[name].value;
+        const gray = color.r*0.2126+color.g*0.7152+color.b*0.0722;
+        color.lerp(new THREE.Color(gray,gray,gray), desat);
+      }
     }
     skyClone.renderOrder = -10;
     envScene.add(skyClone);
 
-    const isEarth = this.planetId === 'earth';
+    // Bright emissive solar disk in IBL aligned with SUN_DIR for sharp metallic/water glints
+    const sunDisk = new THREE.Mesh(
+      new THREE.SphereGeometry(2.8, 12, 10),
+      new THREE.MeshBasicMaterial({ color: isEarth ? 0xfff6e0 : 0xffdfbe })
+    );
+    sunDisk.position.copy(SUN_DIR).multiplyScalar(42);
+    envScene.add(sunDisk);
+
     const ground = new THREE.Mesh(
       new THREE.CircleGeometry(95, 16).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: 0x73777b })
+      new THREE.MeshBasicMaterial({ color: isEarth ? 0x2d4a58 : 0x7a503a })
     );
     ground.position.y = -1.0;
     envScene.add(ground);
@@ -441,9 +453,11 @@ export class MarsAtmosphere {
     const rt = pmrem.fromScene(envScene, 0.015);
     const previous = this.scene.environment;
     this.scene.environment = rt.texture;
-    this.scene.environmentIntensity = isEarth ? 1.0 : 0.85;
+    this.scene.environmentIntensity = isEarth ? 1.25 : 1.0;
     if (previous) previous.dispose();
     pmrem.dispose();
+    sunDisk.geometry.dispose();
+    sunDisk.material.dispose();
     skyClone.geometry.dispose();
     skyClone.material.dispose();
     ground.geometry.dispose();
